@@ -1,4 +1,7 @@
 bin/
 obj/
-/.*
-/Target/
+Target/
+Assets/
+
+.*
+*.py

@@ -1,0 +1,17 @@
+# Guidelines for working in this repository
+
+Before changing voxel assets, their generators, placement, or previews, read and follow [Assets/Asset-Kriterien.md](Assets/Asset-Kriterien.md). It defines the mandatory rules for 27-/9-voxel grids, top edges, wall clearances, mounting anchors, and matching individual parts.
+
+The asset check is `python Tools/VerifyHouseAssets.py --assets Assets`. Generate images with the actual renderer. When changing assets, update the catalog, example scene, and ZIP as well; preserve stable IDs and existing user-assigned names/tags.
+
+For editor changes, use contextual, clearly grouped tools and standard keyboard shortcuts. Text input takes priority over global editing commands. Escape cancels, right-click does not delete anything immediately, and selection and view changes do not affect document history. Verify changes with the SDL UI checks on software and GPU.
+
+Preserve existing changes in the shared working directory that are unrelated to the task. Do not stop a running editor or debugger to release build files; use an isolated build when files are locked.
+
+The GPU renderer must follow this data flow: only original voxel information is uploaded as payload data. The CPU also supplies control commands and parameters such as the camera, patterns, transformations, material defaults, and light sources. From these sources onward, Scale3Smooth, sprite rasterization, downscaling, normal filtering, depth/normal/color buffers, shadows, lighting, composition, and output to the shared SDL texture run entirely on the GPU. Do not feed CPU-generated scaled voxels, sprites, or image buffers into the GPU path.
+
+The CPU manages GPU memory, allocations, cache occupancy, and address tables exclusively through commands sent to the GPU. Do not copy GPU buffers to grow or compact them; use address mappings and stable GPU memory locations. During normal rendering, only the pixel record for the single pixel under the mouse may return from the GPU to the CPU. Do not use bounds, status, atlas, shadow, lightmap, or image readbacks to control the renderer. Explicit validation readbacks belong exclusively in separate test entry points and must not be called by the normal editor path. Enforce the transfer rules with checks that do not use validation readbacks; check image equality with the software renderer separately as well.
+
+The complete two-storey house is in [Assets/Wohnhaus.venv](Assets/Wohnhaus.venv), with its description in [Assets/Wohnhaus.md](Assets/Wohnhaus.md). `Tools/BuildWohnhaus.py` writes only the new house files. When making changes, also run `python Tools/VerifyWohnhaus.py --assets Assets` and the `--floor-checks` UI check. Height cuts must account for software/GPU rendering, shadows, picking, and the placement plane together.
+
+The Japanese school campus is in [Assets/Schule_Japan.venv](Assets/Schule_Japan.venv), with its description and partial views in [Assets/Schule_Japan.md](Assets/Schule_Japan.md). `Tools/GenerateSchoolAssets.py` writes only school assets m110–m173 and extends the catalog; `Tools/BuildSchool.py` writes only school scenes and the campus plan. When making changes, run `python Tools/VerifySchool.py --assets Assets` and the `--school-checks` and `--floor-checks` SDL checks. The school ZIP must include all referenced assets and their placement data. Generate large previews with the actual renderer in bounded sections; preserve existing user scenes.

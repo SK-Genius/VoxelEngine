@@ -1,13 +1,35 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
-	
 	<PropertyGroup>
-		<OutputType>Exe</OutputType> <!--  Exe | Library | Module | WinExe -->
+		<OutputType>Exe</OutputType>
+		<!--  Exe | Library | Module | WinExe -->
+		<TargetFramework>net11.0-windows</TargetFramework>
+		<LangVersion>14</LangVersion>
 		<UseWindowsForms>true</UseWindowsForms>
-		<TargetFramework>$(TargetFramework)-windows</TargetFramework>
 	</PropertyGroup>
-	
+
 	<ItemGroup>
 		<ProjectReference Include="../VoxelEditor/VoxelEditor.csproj" />
+		<ProjectReference Include="../VoxelRenderer.Gpu/VoxelRenderer.Gpu.csproj" />
+		<ProjectReference Include="../GUI_Lib/ImGUI.SDL3.Elements/_.csproj" />
+		<ProjectReference
+			Include="../VoxelRenderer.HotReload/VoxelRenderer.HotReload.csproj"
+			ReferenceOutputAssembly="false"
+		/>
+		<ProjectReference
+			Include="../VoxelEditor.HotReload/VoxelEditor.HotReload.csproj"
+			ReferenceOutputAssembly="false"
+		/>
 	</ItemGroup>
-	
+	<ItemGroup>
+		<PackageReference Include="SDL3-CS.Native" Version="3.3.7" />
+		<InternalsVisibleTo Include="VoxelEditor.UI.Tests" />
+		<Content Include="UI/EditorIcons.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+		<Content Include="UI/EditorIcons.jni" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+		<Content
+			Include="../GUI_Lib/ASCII_Pixelfont_34.bmp"
+			Link="ASCII_Pixelfont_34.bmp"
+			CopyToOutputDirectory="PreserveNewest"
+			CopyToPublishDirectory="PreserveNewest"
+		/>
+	</ItemGroup>
 </Project>

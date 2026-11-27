@@ -1,13 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
-	
 	<ItemGroup>
 		<ProjectReference Include="../VoxelEditor/VoxelEditor.csproj" />
 	</ItemGroup>
-	
+
 	<ItemGroup>
 		<Content Include="./*.txt">
 			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</Content>
 	</ItemGroup>
-	
 </Project>

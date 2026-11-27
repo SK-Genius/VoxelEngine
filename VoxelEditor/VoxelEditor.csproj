@@ -1,7 +1,5 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
-	
 	<ItemGroup>
 		<ProjectReference Include="../VoxelRenderer/VoxelRenderer.csproj" />
 	</ItemGroup>
-	
 </Project>

@@ -1,0 +1,60 @@
+using System;
+using static mV2;
+using static mVoxelRenderer;
+
+// Presentation only: neither depth, picking nor the voxel source is modified.
+public static class mDepthOutlines
+{
+	public static tInt32 Threshold(tCamera aCamera) => Math.Max(1, (tInt32)MathF.Round(aCamera.M.Z.Abs().Max() * aCamera.SampleSpacing));
+
+	// Fixed-point pixels keep coverage and blending identical on CPU and GPU.
+	public static tInt32 Radius256(tInt32 aScale, tInt32 aStep) => Math.Clamp(aScale * 64 / Math.Max(1, aStep), 256, 2048);
+
+	public static tInt32 Coverage256(tSprite aSprite, tInt32 aX, tInt32 aY, tInt32 aThreshold, tInt32 aRadius256, tV2? aCursor = null)
+	{
+		// The software editor draws its cursor into the canvas before shading.
+		if (
+			aCursor is { } Cursor && Cursor.IsInRange(V2(5), aSprite.Size - V2(6))
+			&& (aX == Cursor.X && Math.Abs(aY - Cursor.Y) <= 5 || aY == Cursor.Y && Math.Abs(aX - Cursor.X) <= 5)
+		)
+		{
+			return 0;
+		}
+		
+		var Depth = aSprite.Deep[aX, aY];
+		if (aThreshold <= 0 || Depth == tInt16.MaxValue || aSprite.Color[aX, aY].IsEmpty()) { return 0; }
+		var Radius = Math.Clamp(aRadius256, 256, 2048);
+		var Limit = (Radius + 255) / 256;
+		var Coverage = 0;
+
+		for (var Y = -Limit; Y <= Limit; Y++)
+		{
+			for (var X = -Limit; X <= Limit; X++)
+			{
+				var Distance = (tInt32)Math.Sqrt((X * X + Y * Y) * 65536);
+				var U = aX + X;
+				var V = aY + Y;
+				if (Distance == 0 || Distance >= Radius + 256 || U < 0 || V < 0 || U >= aSprite.Size.X || V >= aSprite.Size.Y) { continue; }
+				
+				// Only the foreground receives a line; a nearby rear surface weakens it.
+				var Strength = aSprite.Color[U, V].IsEmpty() || aSprite.Deep[U, V] == tInt16.MaxValue ? 256
+				: Math.Clamp(((aSprite.Deep[U, V] - Depth) * 2 - aThreshold) * 256 / (aThreshold * 3), 0, 256);
+				
+				var Width = Radius * Strength / 256;
+				var Amount = Strength * Math.Clamp(Width + 256 - Distance, 0, 256) / 256;
+				Coverage = Math.Max(Coverage, Amount);
+				if (Coverage == 256) { return Coverage; }
+			}
+		}
+
+		return Coverage;
+	}
+
+	public static tNat32 Darken(tNat32 aColor, tInt32 aCoverage256)
+	{
+		var Factor = (tNat32)(256 - 160 * Math.Clamp(aCoverage256, 0, 256) / 256);
+		
+		return 0xff000000u | ((((aColor >> 16) & 255) * Factor >> 8) << 16)
+		| ((((aColor >> 8) & 255) * Factor >> 8) << 8) | ((aColor & 255) * Factor >> 8);
+	}
+}

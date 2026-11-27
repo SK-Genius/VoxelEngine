@@ -1,157 +1,85 @@
-using System.Collections.Generic;
-
-using static m2DArray;
-using static m3DArray;
-using static mV3;
 using static mVoxelRenderer;
 
-public static class
-mBlockModifier {
-	
+public static class mBlockModifier
+{
 	[Pure, MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static tColor[,,]
-	Scale2(
-		this tColor[,,] a
-	) {
-		var Size = a.GetSize();
-		var Result = (Size * 2).CreateArray<tColor>();
-		
-		for (var Z = 0; Z < Size.Z; Z += 1) {
-			for (var Y = 0; Y < Size.Y; Y += 1) {
-				for (var X = 0; X < Size.X; X += 1) {
-					var C = a[X, Y, Z];
-					Result[2*X + 0, 2*Y + 0, 2*Z + 0] = C;
-					Result[2*X + 0, 2*Y + 0, 2*Z + 1] = C;
-					Result[2*X + 0, 2*Y + 1, 2*Z + 0] = C;
-					Result[2*X + 0, 2*Y + 1, 2*Z + 1] = C;
-					Result[2*X + 1, 2*Y + 0, 2*Z + 0] = C;
-					Result[2*X + 1, 2*Y + 0, 2*Z + 1] = C;
-					Result[2*X + 1, 2*Y + 1, 2*Z + 0] = C;
-					Result[2*X + 1, 2*Y + 1, 2*Z + 1] = C;
-				}
-			}
-		}
-		
-		return Result;
-	}
-	
+	public static tColor[,,] Scale3Smooth(this tColor[,,] a)
+	=> a.Scale3Shrink();
+
 	[Pure, MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static tColor[,,]
-	Scale3(
-		this tColor[,,] a
-	) {
+	public static tColor[,,] Scale3Shrink(this tColor[,,] a)
+	{
 		var Size = a.GetSize();
 		var Result = (Size * 3).CreateArray<tColor>();
-		
-		for (var Z = 0; Z < Size.Z; Z += 1) {
-			for (var Y = 0; Y < Size.Y; Y += 1) {
-				for (var X = 0; X < Size.X; X += 1) {
-					var C = a[X, Y, Z];
-					Result[3*X + 0, 3*Y + 0, 3*Z + 0] = C;
-					Result[3*X + 0, 3*Y + 0, 3*Z + 1] = C;
-					Result[3*X + 0, 3*Y + 0, 3*Z + 2] = C;
-					Result[3*X + 0, 3*Y + 1, 3*Z + 0] = C;
-					Result[3*X + 0, 3*Y + 1, 3*Z + 1] = C;
-					Result[3*X + 0, 3*Y + 1, 3*Z + 2] = C;
-					Result[3*X + 0, 3*Y + 2, 3*Z + 0] = C;
-					Result[3*X + 0, 3*Y + 2, 3*Z + 1] = C;
-					Result[3*X + 0, 3*Y + 2, 3*Z + 2] = C;
-					Result[3*X + 1, 3*Y + 0, 3*Z + 0] = C;
-					Result[3*X + 1, 3*Y + 0, 3*Z + 1] = C;
-					Result[3*X + 1, 3*Y + 0, 3*Z + 2] = C;
-					Result[3*X + 1, 3*Y + 1, 3*Z + 0] = C;
-					Result[3*X + 1, 3*Y + 1, 3*Z + 1] = C;
-					Result[3*X + 1, 3*Y + 1, 3*Z + 2] = C;
-					Result[3*X + 1, 3*Y + 2, 3*Z + 0] = C;
-					Result[3*X + 1, 3*Y + 2, 3*Z + 1] = C;
-					Result[3*X + 1, 3*Y + 2, 3*Z + 2] = C;
-					Result[3*X + 2, 3*Y + 0, 3*Z + 0] = C;
-					Result[3*X + 2, 3*Y + 0, 3*Z + 1] = C;
-					Result[3*X + 2, 3*Y + 0, 3*Z + 2] = C;
-					Result[3*X + 2, 3*Y + 1, 3*Z + 0] = C;
-					Result[3*X + 2, 3*Y + 1, 3*Z + 1] = C;
-					Result[3*X + 2, 3*Y + 1, 3*Z + 2] = C;
-					Result[3*X + 2, 3*Y + 2, 3*Z + 0] = C;
-					Result[3*X + 2, 3*Y + 2, 3*Z + 1] = C;
-					Result[3*X + 2, 3*Y + 2, 3*Z + 2] = C;
+
+		tBool Filled(tInt32 aX, tInt32 aY, tInt32 aZ) =>
+		aX >= 0 && aX < Size.X && aY >= 0 && aY < Size.Y && aZ >= 0 && aZ < Size.Z && !a[aX, aY, aZ].IsEmpty();
+
+		for (var Z = 0; Z < Size.Z; Z += 1)
+		{
+			for (var Y = 0; Y < Size.Y; Y += 1)
+			{
+				for (var X = 0; X < Size.X; X += 1)
+				{
+					var Color = a[X, Y, Z];
+					var Empty = Color.IsEmpty();
+					if (Empty) { continue; }
+					var Clip = mStrictSmoothing.Clip(a, mV3.V3(X, Y, Z));
+					var Left = Filled(X - 1, Y, Z);
+					var Right = Filled(X + 1, Y, Z);
+					var Front = Filled(X, Y - 1, Z);
+					var Back = Filled(X, Y + 1, Z);
+					var Bottom = Filled(X, Y, Z - 1);
+					var Top = Filled(X, Y, Z + 1);
+					
+					// Faces use their direct axis neighbour. Edges and corners accept
+					// either all corresponding axis neighbours or their matching diagonal.
+					// Corners also accept a supported edge and its complementary face.
+					for (var DZ = -1; DZ <= 1; DZ++)
+					{
+						var SupportedZ = DZ == 0 || (DZ < 0 ? Bottom : Top);
+
+						for (var DY = -1; DY <= 1; DY++)
+						{
+							var SupportedY = DY == 0 || (DY < 0 ? Front : Back);
+
+							for (var DX = -1; DX <= 1; DX++)
+							{
+								var SupportedX = DX == 0 || (DX < 0 ? Left : Right);
+								if (!Clip.Contains(mV3.V3(DX, DY, DZ))) { continue; }
+
+								var IsDiagonal = (DX != 0 ? 1 : 0) + (DY != 0 ? 1 : 0) + (DZ != 0 ? 1 : 0) >= 2;
+								
+								var Supported =
+								SupportedX && SupportedY && SupportedZ
+								|| IsDiagonal && Filled(X + DX, Y + DY, Z + DZ);
+
+								if (!Supported && DX != 0 && DY != 0 && DZ != 0)
+								{
+									// Edges supported by both axis neighbours are covered above.
+									Supported =
+									SupportedZ && Filled(X + DX, Y + DY, Z)
+									|| SupportedY && Filled(X + DX, Y, Z + DZ)
+									|| SupportedX && Filled(X, Y + DY, Z + DZ);
+								}
+
+								if (!Supported)
+								{
+									continue;
+								}
+								
+								Result[3 * X + 1 + DX, 3 * Y + 1 + DY, 3 * Z + 1 + DZ] = Color;
+							}
+						}
+					}
 				}
 			}
 		}
-		
+
+		var Colors = CustomColors(a);
+		CustomColors(Result).First = Colors.First;
+		CustomColors(Result).Second = Colors.Second;
+		CustomColors(Result).SmoothMode = Colors.SmoothMode;
 		return Result;
-	}
-	
-	[Pure, MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static tColor[,,]
-	SliceByMinMax(
-		this tColor[,,] a,
-		tV3 aMin,
-		tV3 aMax
-	) => a.SliceByMinSize(aMin, aMax - aMin);
-	
-	[Pure, MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static tColor[,,]
-	SliceByMinSize(
-		this tColor[,,] a,
-		tV3 aMin,
-		tV3 aSize
-	) {
-		var Result = aSize.CreateArray<tColor>();
-		for (var Z = 0; Z < aSize.Z; Z += 1) {
-			for (var Y = 0; Y < aSize.Y; Y += 1) {
-				for (var X = 0; X < aSize.X; X += 1) {
-					Result[X, Y, Z] = a[aMin.X + X, aMin.Y + Y, aMin.Z + Z];
-				}
-			}
-		}
-		return Result;
-	}
-	
-	//[Pure, MethodImpl(MethodImplOptions.AggressiveInlining)]
-	//public static tV3
-	//BlockCenter(
-	//	tV3 aPos,
-	//	tV3 aBlockSize
-	//) => BlockBegin(aPos, aBlockSize) + (aBlockSize >> 1);
-	//
-	//[Pure, MethodImpl(MethodImplOptions.AggressiveInlining)]
-	//public static tV3
-	//BlockBegin(
-	//	tV3 aPos,
-	//	tV3 aBlockSize
-	//) => BlockIndexBegin(aPos - (aBlockSize >> 1), aBlockSize) + (aBlockSize >>1);
-	
-	[Pure, MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static tV3
-	BlockIndexCenter(
-		tV3 aPos,
-		tV3 aBlockSize
-	) => BlockIndexBegin(aPos, aBlockSize) + (aBlockSize >> 1);
-	
-	[Pure, MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static tV3
-	BlockIndexBegin(
-		tV3 aPos,
-		tV3 aBlockSize
-	) => aPos - (aPos % aBlockSize);
-	
-	[Pure, MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static IEnumerable<(tV3 Pos, tColor[,,] Block)>
-	Split(
-		this tColor[,,] a,
-		tV3 aOffset,
-		tV3 aBlockSize
-	) {
-		var Size = a.GetSize();
-		var Count = a.GetSize() / aBlockSize;
-		for (var Z = 0; Z < Size.Z; Z += aBlockSize.Z) {
-			for (var Y = 0; Y < Size.Y; Y += aBlockSize.Y) {
-				for (var X = 0; X < Size.X; X += aBlockSize.X) {
-					var Min = V3(X, Y, Z);
-					var Block = a.SliceByMinSize(Min, aBlockSize);
-					yield return (Min - aOffset + aBlockSize / 2, Block);
-				}
-			}
-		}
 	}
 }

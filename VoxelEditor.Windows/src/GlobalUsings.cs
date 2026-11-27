@@ -1,4 +1,4 @@
-﻿global using System.Diagnostics.Contracts;
+global using System.Diagnostics.Contracts;
 global using System.Runtime.CompilerServices;
 
 global using tBool = System.Boolean;
@@ -19,17 +19,3 @@ global using tReal64 = System.Double;
 
 global using tChar = System.Char;
 global using tText = System.String;
-
-global using tVNat8 = mSIMD.tV<System.Byte>;
-global using tVNat16 = mSIMD.tV<System.UInt16>;
-global using tVNat32 = mSIMD.tV<System.UInt32>;
-global using tVNat64 = mSIMD.tV<System.UInt64>;
-
-global using tVInt8 = mSIMD.tV<System.SByte>;
-global using tVInt16 = mSIMD.tV<System.Int16>;
-global using tVInt32 = mSIMD.tV<System.Int32>;
-global using tVInt64 = mSIMD.tV<System.Int64>;
-
-global using tVReal16 = mSIMD.tV<System.Half>;
-global using tVReal32 = mSIMD.tV<System.Single>;
-global using tVReal64 = mSIMD.tV<System.Double>;

@@ -1,17 +1,16 @@
 <Project>
 	<PropertyGroup>
 		<OutputType>Library</OutputType>
-		<TargetFramework>net9.0</TargetFramework>
-		<LangVersion>13</LangVersion>
+		<TargetFramework>net11.0</TargetFramework>
+		<LangVersion>15</LangVersion>
 		<EnablePreviewFeatures>true</EnablePreviewFeatures>
 		<Nullable>enable</Nullable>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<Deterministic>true</Deterministic>
-		<IntermediateOutputPath>../Target/</IntermediateOutputPath>
 		<OutputPath>../Target/</OutputPath>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
-		<NoWarn>659,661</NoWarn>
+
 		<Optimize>true</Optimize>
 	</PropertyGroup>
-</Project>      
+</Project>
