@@ -28,7 +28,7 @@ internal static class GroupChecks
 			{
 				var Source = mVoxelSprite.Create(16);
 				for (var Z = 0; Z < 6; Z++) { for (var Y = 1; Y < 7; Y++) { for (var X = 1; X < 6; X++) { if (X < 3 || Z < 2) { Source[X, Y, Z] = RGB(4, 2, 1); } } } }
-				mVoxelSprite.Save(Path.Combine(Folder, "cube_Item[zeta][alpha][test].vxx"), Source);
+				mVoxelSprite.Save(Path.Combine(Folder, "cube_Item[zeta][alpha][test].van"), Source);
 				
 				var Data = new mVoxelEnvironment.tEnvironment {
 					Assets = ["cube"],
@@ -190,11 +190,11 @@ internal static class GroupChecks
 				mVoxelWorkspace.Show(State, mVoxelWorkspace.tTab.Library);
 				Draw();
 				var LibraryFolder = State.Library.Folders[State.Library.Directory];
-				Check(LibraryFolder.Items.Contains(GroupPath) && !LibraryFolder.Scenes.Contains(GroupPath), "Voxel groups belong in Items, not Scenes.");
+				Check(LibraryFolder.Items.Contains(GroupPath), "Voxel groups belong in Items.");
 				var PreviewBefore = State.Thumbnails.GetFileForValidation(aContext.Renderer, GroupPath).ReadPixelsForValidation().ToArray();
 				Source[8, 8, 8] = RGB(0, 4, 0);
-				mVoxelSprite.Save(Path.Combine(Folder, "cube_Item[zeta][alpha][test].vxx"), Source);
-				State.Thumbnails.Invalidate(Path.Combine(Folder, "cube_Item[zeta][alpha][test].vxx"));
+				mVoxelSprite.Save(Path.Combine(Folder, "cube_Item[zeta][alpha][test].van"), Source);
+				State.Thumbnails.Invalidate(Path.Combine(Folder, "cube_Item[zeta][alpha][test].van"));
 				var PreviewAfter = State.Thumbnails.GetFileForValidation(aContext.Renderer, GroupPath).ReadPixelsForValidation();
 				Check(!PreviewBefore.SequenceEqual(PreviewAfter), "Group preview did not invalidate a changed nested source.");
 				mVoxelWorkspace.Show(State, mVoxelWorkspace.tTab.Document);

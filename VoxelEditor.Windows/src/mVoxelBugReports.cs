@@ -82,11 +82,11 @@ internal static class mVoxelBugReports
 
 	internal static void DrawTools(mRef.tRef<tUIPanel> aPanel, tWindowState aState)
 	{
-		if (aPanel.AddButton(new("bug-report"), "Capture bug report (F12)")) { aState.BugReports.Pending = true; }
+		if (mVoxelChrome.Button(aPanel, aState, "bug-report", mVoxelIcons.tIcon.BugReport, "Capture bug report", "Capture bug report | F12", aCaption: "Capture report")) { aState.BugReports.Pending = true; }
 		
 		if (aState.BugReports.LastSaved.Length > 0)
 		{
-			if (aPanel.AddButton(new("bug-report-folder"), "Open report folder"))
+			if (mVoxelChrome.Button(aPanel, aState, "bug-report-folder", mVoxelIcons.tIcon.Folder, "Open report folder", "Open report folder"))
 			{
 				try { Process.Start(new ProcessStartInfo(aState.BugReports.LastSaved) { UseShellExecute = true }); }
 				catch (Exception Error) { aState.BugReports.Error = Error.Message; }
@@ -188,9 +188,10 @@ internal static class mVoxelBugReports
 				var PathName = Active ? aState.File.Path : Doc!.Path;
 				var Library = Active ? aState.File.AssetsDirectory : Doc!.AssetsDirectory;
 				var Prefix = $"documents/{I:000}/";
-				var Name = PathName == null ? Scene == null ? "unsaved_Model.vxx" : "unsaved_Scene.venv" : Path.GetFileName(PathName);
+				var Name = PathName == null ? Scene == null ? "unsaved_Model.van" : "unsaved_Scene.venv" : Path.GetFileName(PathName);
 				var VoxelSelection = Active ? aState.Selection : Doc!.Selection;
 				var References = Active ? aState.References : Doc!.References;
+				var Animation = Active ? aState.Animation : Doc!.Animation;
 				
 				// Diagnostic snapshots include transient aids so a report can be replayed.
 				// Normal document and settings serializers never include references.
@@ -201,21 +202,29 @@ internal static class mVoxelBugReports
 						var Destination = Prefix + "references/" + Reference.Id + "/" + Path.GetFileName(Node.Asset.Path);
 						
 						if (Node.Group != null) { AddScene(Destination, Node.Group); }
-						else { Capture.Files[Destination] = VoxelBytes(Node.Voxels!); }
+						else { Capture.Files[Destination] = Node.Animation == null ? VoxelBytes(Node.Voxels!) : mVoxelAnimation.Encode(Node.Animation); }
 					}
 				}
 				
-				if (Scene == null) { Name = Path.ChangeExtension(Name, mVoxelSprite.cExtension); }
+				if (Scene == null) { Name = Path.ChangeExtension(Name, Animation == null ? mVoxelSprite.cExtension : mVoxelAnimation.cExtension); }
 				var Dependencies = new List<object>();
 				
 				if (Scene == null)
 				{
-					Capture.Files[Prefix + Name] = VoxelBytes(VoxelSelection.Model is { SelectedCount: > 0 } Model ? Model.Merge() : Editor.TargetBlock);
+					var Merged = VoxelSelection.Model is { SelectedCount: > 0 } Model ? Model.Merge() : Editor.TargetBlock;
+					
+					if (Animation == null) { Capture.Files[Prefix + Name] = VoxelBytes(Merged); }
+					else
+					{
+						var Clip = Animation.Clip.CopySettings();
+						for (var F = 0; F < Animation.Clip.Frames.Count; F++) { Clip.Frames.Add(new() { Voxels = F == Animation.Index ? Merged : Animation.Clip.Frames[F].Voxels, Reference = Animation.Clip.Frames[F].Reference }); }
+						Capture.Files[Prefix + Name] = mVoxelAnimation.Encode(Clip);
+					}
 					
 					if (VoxelSelection.Model is { } Grids)
 					{
-						Capture.Files[Prefix + "selection-original.vxx"] = VoxelBytes(Grids.Original);
-						Capture.Files[Prefix + "selection-selected.vxx"] = VoxelBytes(Grids.Selected);
+						Capture.Files[Prefix + "selection-original.van"] = VoxelBytes(Grids.Original);
+						Capture.Files[Prefix + "selection-selected.van"] = VoxelBytes(Grids.Selected);
 					}
 				}
 				else
@@ -238,7 +247,7 @@ internal static class mVoxelBugReports
 								if (!FileName.Equals(Name, StringComparison.OrdinalIgnoreCase))
 								{
 									if (Linked.Group is { } Group) { AddScene(Prefix + FileName, Group); }
-									else { Capture.Files[Prefix + FileName] = VoxelBytes(Linked.Voxels); }
+									else { Capture.Files[Prefix + FileName] = Linked.Animation == null ? VoxelBytes(Linked.Voxels) : mVoxelAnimation.Encode(Linked.Animation); }
 								}
 								
 								Dependencies.Add(new { id = Id, path = Linked.Asset.Path, snapshot = Prefix + FileName, Linked.Modified, Linked.Asset.Placement, cached = true });
@@ -274,6 +283,7 @@ internal static class mVoxelBugReports
 						dirty = Editor.Revision != (Active ? aState.File.SavedRevision : Doc!.SavedRevision),
 						Editor.Revision,
 						savedRevision = Active ? aState.File.SavedRevision : Doc!.SavedRevision,
+						animation = Animation == null ? null : new { frame = Animation.Index, fps = Animation.Clip.FramesPerSecond, mode = Animation.Clip.Mode.ToString(), Animation.Playing, Animation.Onion },
 						view = new {
 							Env.Dir,
 							Env.Angle,
@@ -316,8 +326,8 @@ internal static class mVoxelBugReports
 						},
 						voxelSelection = new {
 							count = VoxelSelection.Model?.SelectedCount ?? 0,
-							original = VoxelSelection.Model == null ? null : Prefix + "selection-original.vxx",
-							selected = VoxelSelection.Model == null ? null : Prefix + "selection-selected.vxx",
+							original = VoxelSelection.Model == null ? null : Prefix + "selection-original.van",
+							selected = VoxelSelection.Model == null ? null : Prefix + "selection-selected.van",
 							pivot = VoxelSelection.Model?.Pivot,
 							tool = VoxelSelection.Tool.ToString(),
 							shape = VoxelSelection.Shape.ToString(),
@@ -326,9 +336,6 @@ internal static class mVoxelBugReports
 							VoxelSelection.Intersection,
 							combine = VoxelSelection.Combine.ToString(),
 							VoxelSelection.Radius,
-							VoxelSelection.Move,
-							VoxelSelection.Scale,
-							VoxelSelection.Shear,
 							stroke = VoxelSelection.Stroke == null ? null : new { plane = VoxelSelection.Stroke.Plane.ToString(), VoxelSelection.Stroke.Start, VoxelSelection.Stroke.Current, VoxelSelection.Stroke.Linear, VoxelSelection.Stroke.Translation },
 							masks = VoxelSelection.Masks.Select(M => new { plane = M.Key.ToString(), positions = M.Value.ToArray() }).ToArray()
 						},
@@ -413,6 +420,12 @@ internal static class mVoxelBugReports
 						aState.RendererError,
 						aState.RenderMilliseconds,
 						aState.GpuSurface,
+						frameTimings = new {
+							cpuPhases = mVoxelFrameTimings.PhaseNames,
+							stopwatchFrequency = Stopwatch.Frequency,
+							frames = aState.FrameTimings.Snapshot(),
+							gpuFrames = Gpu?.GpuProfiles()
+						},
 						gpu = Gpu == null ? null : new { Gpu.Statistics, Gpu.BufferReadBytes, Gpu.BufferCopyBytes, Gpu.SpriteEntries, Gpu.ShadowEntries }
 					},
 					window = new { WindowWidth, WindowHeight, OutputWidth, OutputHeight, aContext.Scale, screenshotWidth = aScreenshot.Width, screenshotHeight = aScreenshot.Height, aState.ViewportSize, aState.TextureSize },
@@ -437,6 +450,7 @@ internal static class mVoxelBugReports
 						aState.ControlDown,
 						aState.AltDown,
 						toolSlots = aState.Tools.Slots.Select(a => a?.ToString()).ToArray(),
+						layout = new { aState.Layout.Compact, aState.Layout.PanelExpanded, activePanel = aState.Panels.Active.ToString(), panelScroll = aState.Panels.Current.Value },
 						settings = new {
 							aState.Settings.Folder,
 							aState.Settings.FolderText,
@@ -451,10 +465,8 @@ internal static class mVoxelBugReports
 							folders = aState.Library.Folders.Select(
 								a => new {
 									directory = a.Key,
-									a.Value.SceneQuery,
 									a.Value.ItemQuery,
 									itemType = a.Value.ItemType.ToString(),
-									a.Value.SceneScroll,
 									a.Value.ItemScroll,
 									a.Value.SelectedPath,
 								}

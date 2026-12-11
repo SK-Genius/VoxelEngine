@@ -23,7 +23,7 @@ internal static class MissingAssetChecks
 			var Source = mVoxelSprite.Create(8);
 			Source[1, 2, 3] = RGB(3, 1, 4);
 			Source[5, 4, 6] = RGB(2, 4, 1);
-			var Item = Path.Combine(Folder, "ok_Replacement[original].vxx");
+			var Item = Path.Combine(Folder, "ok_Replacement[original].van");
 			mVoxelSprite.Save(Item, Source);
 			var SourceBytes = File.ReadAllBytes(Item);
 			var Group = Path.Combine(Folder, "pack_Bundle.vgrp");

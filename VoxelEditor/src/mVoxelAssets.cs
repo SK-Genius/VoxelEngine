@@ -41,22 +41,21 @@ public static class mVoxelAssets
 
 	public static tBool TryParse(tText aPath, out tAsset aAsset)
 	{
+		if (!TryParseName(aPath, out aAsset)) { return false; }
+		
+		if (mVoxelSprite.IsFile(aPath))
+		{
+			if (mVoxelSprite.TryGetDimensions(aPath, out var Size)) { aAsset = aAsset with { Edge = Size.Max(), Dimensions = Size }; }
+			else if (System.IO.File.Exists(aPath)) { aAsset = null!; return false; }
+		}
+		
+		return true;
+	}
+
+	public static tBool TryParseName(tText aPath, out tAsset aAsset)
+	{
 		aAsset = null!;
-		
-		var Group = mVoxelGroups.IsGroup(aPath);
-		var Edge = 0;
-		var Size = mV3.V3();
-		
-		if (!Group && !mVoxelSprite.IsFile(aPath))
-		{
-			return false;
-		}
-		
-		if (!Group)
-		{
-			if (mVoxelSprite.TryGetDimensions(aPath, out Size)) { Edge = Size.Max(); }
-			else if (System.IO.File.Exists(aPath)) { return false; }
-		}
+		if (!mVoxelGroups.IsItem(aPath)) { return false; }
 		
 		var Match = cName.Match(System.IO.Path.GetFileNameWithoutExtension(aPath));
 		
@@ -75,8 +74,8 @@ public static class mVoxelAssets
 			.Distinct(StringComparer.OrdinalIgnoreCase)
 			.ToArray(),
 			System.IO.Path.GetFullPath(aPath),
-			Edge
-		) { Dimensions = Size };
+			0
+		);
 
 		return true;
 	}
@@ -88,20 +87,25 @@ public static class mVoxelAssets
 			throw new ArgumentOutOfRangeException(nameof(aEdge));
 		}
 		
-		if (aExtension != null && !aExtension.Equals(aEdge == 0 ? ".vgrp" : mVoxelSprite.cExtension, StringComparison.OrdinalIgnoreCase)) { throw new ArgumentException("Voxel files use .vxx exclusively.", nameof(aExtension)); }
+		if (aExtension != null && !aExtension.Equals(aEdge == 0 ? ".vgrp" : mVoxelSprite.cExtension, StringComparison.OrdinalIgnoreCase)) { throw new ArgumentException("Expected .van or .vgrp.", nameof(aExtension)); }
 		
+		if (!IsId(aId)) { throw new ArgumentException("Invalid asset ID.", nameof(aId)); }
+		return aId + "_" + TaggedName(aName, aTags) + (aEdge == 0 ? ".vgrp" : aExtension ?? mVoxelSprite.cExtension);
+	}
+
+	public static tText TaggedName(tText aName, IEnumerable<tText> aTags)
+	{
 		var Name = aName.Trim();
 
 		if (
-			!IsId(aId)
-			|| Name.Length == 0
+			Name.Length == 0
 			|| Name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0
 			|| Name.Contains('[')
 			|| Name.Contains(']')
 			|| Name.EndsWith('.')
 		)
 		{
-			throw new ArgumentException("Invalid asset ID or name.");
+			throw new ArgumentException("Invalid asset name.");
 		}
 
 		var Tags = aTags
@@ -120,8 +124,7 @@ public static class mVoxelAssets
 			throw new ArgumentException("Tags must not contain file path characters or brackets.");
 		}
 		
-		return aId + "_" + Name + tText.Concat(Tags.Select(a => "[" + a + "]"))
-		+ (aEdge == 0 ? ".vgrp" : aExtension ?? mVoxelSprite.cExtension);
+		return Name + tText.Concat(Tags.Select(a => "[" + a + "]"));
 	}
 
 	public static tAsset[] Scan(tText aDirectory)

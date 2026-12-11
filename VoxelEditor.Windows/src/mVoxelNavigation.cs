@@ -189,7 +189,8 @@ internal static class mVoxelNavigation
 			return;
 		}
 		
-		var Voxels = aState.Editor.TargetBlock;
+		var Voxels = aState.Procedural.Draft?.Preview ?? aState.Editor.TargetBlock;
+		var Selected = mVoxelSelection.HasSelection(aState) ? mVoxelSelection.Model(aState).Selected : null;
 		var Dimensions = Voxels.GetSize();
 		var Min = Dimensions;
 		var Max = V3(-1);
@@ -200,7 +201,7 @@ internal static class mVoxelNavigation
 			{
 				for (var X = 0; X < Dimensions.X; X++)
 				{
-					if (Voxels[X, Y, Z].IsEmpty())
+					if (Voxels[X, Y, Z].IsEmpty() && (Selected == null || Selected[X, Y, Z].IsEmpty()))
 					{
 						continue;
 					}
@@ -222,9 +223,11 @@ internal static class mVoxelNavigation
 		aState.Editor.RenderEnv._SetScale(1)._Update();
 		var Size = GetSpriteSize(Max - Min + V3(1), aState.Editor.RenderEnv.Camera.M);
 		
+		var Margin = aState.MeshImport != null || aState.Procedural.Draft != null ? 72f : 24f;
+		
 		aState.VoxelViewScale = MathF.Min(
 			mVoxelQuadView.Enabled(aState) ? 36 : 1,
-			MathF.Min((aState.ViewportSize.X - 24f) / Size.X, (aState.ViewportSize.Y - 24f) / Size.Y)
+			MathF.Min((aState.ViewportSize.X - Margin) / Size.X, (aState.ViewportSize.Y - Margin) / Size.Y)
 		);
 		
 		if (aState.Editor.ZoomMode == mVoxelZoom.tZoomMode.Voxel)

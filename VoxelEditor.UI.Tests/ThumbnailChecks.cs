@@ -118,7 +118,7 @@ internal static class ThumbnailChecks
 				"The hidden -Z face leaked into the view from above."
 			);
 
-			var PathName = Path.Combine(Scratch, "asset.vxx");
+			var PathName = Path.Combine(Scratch, "asset.van");
 			mVoxelSprite.Save(PathName, Solid);
 			var FileImage = Cache.GetFileForValidation(aRenderer, PathName);
 			
@@ -147,14 +147,14 @@ internal static class ThumbnailChecks
 				"Invalid asset files need a cached placeholder."
 			);
 			
-			var Missing = Cache.GetFileForValidation(aRenderer, Path.Combine(Scratch, "missing.vxx"));
+			var Missing = Cache.GetFileForValidation(aRenderer, Path.Combine(Scratch, "missing.van"));
 			Check(Missing.Error != null, "Missing files crashed thumbnail generation.");
 
 			mVoxelThumbnails.tImage? Oldest = null;
 
 			for (var I = 0; I <= 160; I += 1)
 			{
-				var Path = System.IO.Path.Combine(Scratch, $"cache-{I}.vxx");
+				var Path = System.IO.Path.Combine(Scratch, $"cache-{I}.van");
 				mVoxelSprite.Save(Path, mVoxelSprite.Create(1));
 				var Image = Cache.GetFileForValidation(aRenderer, Path);
 				
@@ -168,7 +168,7 @@ internal static class ThumbnailChecks
 				Oldest!.Texture != IntPtr.Zero
 				&& ReferenceEquals(
 					Oldest,
-					Cache.GetFileForValidation(aRenderer, System.IO.Path.Combine(Scratch, "cache-0.vxx"))
+					Cache.GetFileForValidation(aRenderer, System.IO.Path.Combine(Scratch, "cache-0.van"))
 				),
 				"Scrolling evicted or replaced a loaded thumbnail."
 			);

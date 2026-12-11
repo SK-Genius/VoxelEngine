@@ -18,6 +18,10 @@ internal static partial class mVoxelSceneEditor
 		public required tColor[,,] Voxels;
 		public tInt64 Modified;
 		public mVoxelEnvironment.tEnvironment? Group;
+		public mVoxelAnimation.tClip? Animation;
+		public tInt32 FrameIndex;
+		public tReal64 AnimationStarted = -1;
+		public readonly Dictionary<tInt32, tLinked> FrameVariants = new();
 		public tLinked? RenderSource;
 		public (mVoxelEnvironment.tInstance Item, tLinked Linked, tText Path)[]? GroupParts;
 		public readonly Dictionary<tInt32, tBlock> Blocks = new();
@@ -73,6 +77,7 @@ internal static partial class mVoxelSceneEditor
 		public tBool ShowAll = true;
 		public tInt64 LastScan = -1000;
 		public tText LightBrightness = "2";
+		public readonly mVoxelLightingUI.tPicker LightPicker = new();
 		public tPointLightCache? LightCache;
 		public mPointLighting.tFrame? Lighting;
 		public tInt32 LightingStamp;
@@ -127,7 +132,8 @@ internal static partial class mVoxelSceneEditor
 						Asset = Node.Asset,
 						Modified = Node.Modified,
 						Voxels = Node.Voxels ?? new tColor[0, 0, 0],
-						Group = Node.Group
+						Group = Node.Group,
+						Animation = Node.Animation
 					};
 				}
 			}
@@ -226,6 +232,8 @@ internal static partial class mVoxelSceneEditor
 
 	internal static (mV3.tV3 Min, mV3.tV3 Max) AssetBounds(tLinked aLinked, tInt32 aRotation)
 	{
+		if (aLinked.Animation is { Frames.Count: > 1 }) { return (V3(), aLinked.Voxels.GetSize()); }
+		
 		if (aLinked.Bounds.TryGetValue(aRotation, out var Cached))
 		{
 			return Cached;
@@ -474,7 +482,7 @@ internal static partial class mVoxelSceneEditor
 		{
 			Request(VisibleAsset(Scene, Instance), mVoxelEnvironment.Orientation(Instance));
 			
-			if (Instance.Light == null && !Scene.ShowAll && Scene.ShadowMode != tShadowMode.Off)
+			if (Instance.Light == null && !Scene.ShowAll && Scene.ShadowMode != tShadowMode.Off && Scene.ViewEnvironment.HasDirectionalLight)
 			{
 				Request(FullAsset(Scene, Instance), mVoxelEnvironment.Orientation(Instance));
 			}
@@ -525,13 +533,13 @@ internal static partial class mVoxelSceneEditor
 		}
 		
 		ref var Editor = ref aState.Editor;
-		
-		if (Scene.ShadowMode == tShadowMode.Off || Editor.RenderEnv.LightDirection.Abs().Max() == 0)
-		{
-			Editor.Shadow = CreateShadow(V2(), V2(), Scene.ShadowMode);
-		}
+		var CastShadows = Scene.ShadowMode != tShadowMode.Off && Editor.RenderEnv.HasDirectionalLight;
 
-		if (Scene.ShadowMode != tShadowMode.Off && Editor.RenderEnv.LightDirection.Abs().Max() != 0)
+		if (!CastShadows)
+		{
+			Editor.Shadow = CreateShadow(V2(), V2(), tShadowMode.Off);
+		}
+		else
 		{
 			var Box = Bounds(Scene, false);
 			var Layout = GetShadowLayout(Box.Min, Box.Max, Editor.RenderEnv.LightDirection, Scene.Center);
@@ -549,7 +557,7 @@ internal static partial class mVoxelSceneEditor
 		var Items = new List<(mV3.tV3 Pos, tBlock Block)>(Scene.Data.Instances.Count);
 		
 		var Casters =
-		Scene.ShadowMode != tShadowMode.Off && (!Scene.ShowAll || RenderInstances(Scene).Any(a => a.Light != null))
+		CastShadows && (!Scene.ShowAll || RenderInstances(Scene).Any(a => a.Light != null))
 		? new List<(mV3.tV3 Pos, tBlock Block)>(Scene.Data.Instances.Count)
 		: null;
 
@@ -610,12 +618,12 @@ internal static partial class mVoxelSceneEditor
 		
 		for (var X = (tInt32)Math.Floor(Min.X / (tReal64)Step) * Step; X <= Max.X; X += Step)
 		{
-			Line(Project(V3(X, Min.Y, Z)), Project(V3(X, Max.Y, Z)), unchecked((tInt32)0xffe3e9ed), true);
+			Line(Project(V3(X, Min.Y, Z)), Project(V3(X, Max.Y, Z)), mVoxelLightingUI.Packed(aState.Settings.GridColor), true);
 		}
 		
 		for (var Y = (tInt32)Math.Floor(Min.Y / (tReal64)Step) * Step; Y <= Max.Y; Y += Step)
 		{
-			Line(Project(V3(Min.X, Y, Z)), Project(V3(Max.X, Y, Z)), unchecked((tInt32)0xffe3e9ed), true);
+			Line(Project(V3(Min.X, Y, Z)), Project(V3(Max.X, Y, Z)), mVoxelLightingUI.Packed(aState.Settings.GridColor), true);
 		}
 
 		foreach (var Box in SelectionBoxes(Scene))
@@ -675,7 +683,9 @@ internal static partial class mVoxelSceneEditor
 
 	private static void GroundShadows(tWindowState aState)
 	{
-		if (aState.Editor.Shadow.Size == V2())
+		var Strength = aState.Editor.RenderEnv.LightColors.Directional.Max();
+
+		if (Strength == 0 || aState.Editor.Shadow.Size == V2())
 		{
 			return;
 		}
@@ -740,29 +750,23 @@ internal static partial class mVoxelSceneEditor
 					continue;
 				}
 
-				if (aState.Scene.ShadowMode == tShadowMode.Soft)
+				if (Last != Point)
 				{
-					if (Last != Point)
-					{
-						Coverage = SurfaceShadowOcclusion(aState.Editor.Shadow, Light, Point, V3(0, 0, 1), -1);
-						Last = Point;
-					}
-					
-					var I = Y * Size.X + X;
-					var Background = aState.Pixels[I];
-					
-					var RGB =
-					(
-						V3((Background >> 16) & 255, (Background >> 8) & 255, Background & 255) * (9 - Coverage)
-						+ V3(196, 204, 211) * Coverage
-					) / 9;
-					
-					aState.Pixels[I] = unchecked((tInt32)0xff000000) | (RGB.X << 16) | (RGB.Y << 8) | RGB.Z;
+					Coverage = aState.Scene.ShadowMode == tShadowMode.Soft
+					? SurfaceShadowOcclusion(aState.Editor.Shadow, Light, Point, V3(0, 0, 1), -1)
+					: ShadowDistance(aState.Editor.Shadow, Light, Point) < -1 ? 9 : 0;
+
+					Last = Point;
 				}
-				else if (ShadowDistance(aState.Editor.Shadow, aState.Editor.RenderEnv.LightDirection, Point) < -1)
-				{
-					aState.Pixels[Y * Size.X + X] = unchecked((tInt32)0xffc4ccd3);
-				}
+
+				if (Coverage == 0) { continue; }
+				const tInt32 MaximumOpacity = 9 * 255;
+				var Opacity = Coverage * Strength;
+				var I = Y * Size.X + X;
+				var Background = aState.Pixels[I];
+				var Base = V3((Background >> 16) & 255, (Background >> 8) & 255, Background & 255);
+				var RGB = (Base * (MaximumOpacity - Opacity) + V3(196, 204, 211) * Opacity) / MaximumOpacity;
+				aState.Pixels[I] = unchecked((tInt32)0xff000000) | (RGB.X << 16) | (RGB.Y << 8) | RGB.Z;
 			}
 		}
 
@@ -883,6 +887,7 @@ internal static partial class mVoxelSceneEditor
 		if (aReveal && aIndex >= 0)
 		{
 			aState.Dock.Inspector = true;
+			mVoxelPanels.Select(aState, mVoxelPanels.tPanel.Properties, false);
 		}
 		
 		if (aKeepPlacement || aIndex < 0 || aIndex >= Scene.Data.Instances.Count)
@@ -1334,7 +1339,7 @@ internal static partial class mVoxelSceneEditor
 			a => a with { MinSpacing = 4 },
 			aRow =>
 			{
-				if (mVoxelChrome.Button(aRow, aState, "scene-light-add", mVoxelIcons.tIcon.Light, "Add light", "Add point light to the scene", aCaption: "Add light"))
+				if (mVoxelChrome.Button(aRow, aState, "scene-light-add", mVoxelIcons.tIcon.LightAdd, "Add light", "Add point light to the scene", aCaption: "Add light"))
 				{
 					AddLight(aState);
 				}
@@ -1439,14 +1444,14 @@ internal static partial class mVoxelSceneEditor
 				a => a with { MinSpacing = 4 },
 				aRow =>
 				{
-					if (aRow.AddButton(new("scene-list-prev"), "<"))
+					if (mVoxelChrome.Button(aRow, aState, "scene-list-prev", mVoxelIcons.tIcon.Left, "Previous objects", "Previous objects"))
 					{
 						Scene.InstancePage = Math.Max(0, Scene.InstancePage - 1);
 					}
 					
 					aRow.AddText($"{Scene.InstancePage + 1} / {Math.Max(1, (Scene.Data.Instances.Count + 7) / 8)}");
 					
-					if (aRow.AddButton(new("scene-list-next"), ">"))
+					if (mVoxelChrome.Button(aRow, aState, "scene-list-next", mVoxelIcons.tIcon.Right, "Next objects", "Next objects"))
 					{
 						Scene.InstancePage = Math.Min(
 							Math.Max(0, (Scene.Data.Instances.Count - 1) / 8),

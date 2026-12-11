@@ -38,7 +38,7 @@ internal static class MetricChecks
 				}
 
 				mVoxelSprite.Save(
-					Path.Combine(Scratch, $"m{Edge}_Fixture[{(Edge == 8 ? "mini" : "haus")}].vxx"),
+					Path.Combine(Scratch, $"m{Edge}_Fixture[{(Edge == 8 ? "mini" : "haus")}].van"),
 					Voxels
 				);
 			}
@@ -100,7 +100,7 @@ internal static class MetricChecks
 
 				(tReal32 X, tReal32 Y) Card(tText aId)
 				{
-					Invoke("dock-items");
+					Invoke("panel-Assets");
 					
 					if (!aContext.State.ElementRectsPrev.ContainsKey(new("dock-image-" + aId)))
 					{
@@ -304,7 +304,7 @@ internal static class MetricChecks
 				);
 				
 				Reset();
-				Invoke("dock-items");
+				Invoke("panel-Assets");
 				
 				Check(
 					State.Dock.Assets.Length == 3 && aContext.State.ElementRectsPrev.ContainsKey(new("dock-item-m128")),
@@ -364,9 +364,9 @@ internal static class MetricChecks
 				
 				Check(
 					State.Scene.Data.Instances.Count == 1
-					&& State.Scene.Data.Instances[0].Position.SequenceEqual(new[] { 32, 0, 0 })
-					&& State.Scene.Selected == -1 && State.Editor.Revision != Revision,
-					"Escape did not finish the visible move and deselect the object."
+					&& State.Scene.Data.Instances[0].Position.SequenceEqual(new[] { 0, 0, 0 })
+					&& State.Scene.Selected == 0 && State.Editor.Revision == Revision,
+					"Escape did not restore the starting transform and preserve the selection."
 				);
 				
 				Reset();
@@ -447,7 +447,7 @@ internal static class MetricChecks
 					&& State.VoxelViewScale <= 1
 					&& SpriteSize.X * State.DisplayZoom <= State.ViewportSize.X
 					&& SpriteSize.Y * State.DisplayZoom <= State.ViewportSize.Y,
-					"Dock double click did not open and fit a .vxx asset tab."
+					"Dock double click did not open and fit a .van asset tab."
 				);
 				
 				mVoxelDocuments.Activate(State, SceneIndex);

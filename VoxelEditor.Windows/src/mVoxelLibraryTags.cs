@@ -12,7 +12,7 @@ internal static partial class mVoxelLibrary
 
 	internal static mVoxelAssets.tAsset Info(tText aPath)
 	{
-		if (mVoxelAssets.TryParse(aPath, out var Asset))
+		if (mVoxelAssets.TryParseName(aPath, out var Asset))
 		{
 			return Asset;
 		}
@@ -40,12 +40,14 @@ internal static partial class mVoxelLibrary
 	.Distinct(StringComparer.OrdinalIgnoreCase)
 	.ToArray();
 
-	internal static (tText Tag, tInt32 Count)[] TagCounts(tFolder aFolder, tBool aScenes)
+	internal static (tText Tag, tInt32 Count)[] TagCounts(tFolder aFolder) => TagCounts(Filter(aFolder), aFolder.ItemQuery);
+
+	private static (tText Tag, tInt32 Count)[] TagCounts(tText[] aEntries, tText aQuery)
 	{
-		var Selected = SelectedTags(aScenes ? aFolder.SceneQuery : aFolder.ItemQuery)
+		var Selected = SelectedTags(aQuery)
 		.ToHashSet(StringComparer.OrdinalIgnoreCase);
 		
-		return Filter(aFolder, aScenes)
+		return aEntries
 		.SelectMany(a => Info(a).Tags)
 		.Where(a => !Selected.Contains(a))
 		.GroupBy(a => a, StringComparer.OrdinalIgnoreCase)
@@ -55,22 +57,20 @@ internal static partial class mVoxelLibrary
 		.ToArray();
 	}
 
-	private static void DrawTags(mRef.tRef<tUIPanel> aP, tFolder aFolder, tBool aScenes, tReal32 aWidth)
+	private static void DrawTags(mRef.tRef<tUIPanel> aP, tFolder aFolder, tText[] aEntries, tReal32 aWidth)
 	{
-		var Prefix = aScenes ? "library-scene-tag-" : "library-item-tag-";
-		var Query = aScenes ? aFolder.SceneQuery : aFolder.ItemQuery;
+		const tText Prefix = "library-item-tag-";
+		var Query = aFolder.ItemQuery;
 		var Selected = SelectedTags(Query);
-		var Counts = TagCounts(aFolder, aScenes);
-		ref var Scroll = ref (aScenes ? ref aFolder.SceneTagScroll : ref aFolder.ItemTagScroll);
-		ref var Maximum = ref (aScenes ? ref aFolder.SceneTagScrollMax : ref aFolder.ItemTagScrollMax);
+		var Counts = TagCounts(aEntries, Query);
 
 		mVoxelScrollUI.Horizontal(
 			aP,
-			aScenes ? "library-scene-tags" : "library-item-tags",
+			"library-item-tags",
 			aWidth,
 			24,
-			ref Scroll,
-			out Maximum,
+			ref aFolder.ItemTagScroll,
+			out aFolder.ItemTagScrollMax,
 			aP =>
 			aP.With<mUIButton.tStyle>(
 				a => a with { PaddingX = 5, PaddingY = 3 },
@@ -124,20 +124,10 @@ internal static partial class mVoxelLibrary
 			)
 		);
 
-		if (Query != (aScenes ? aFolder.SceneQuery : aFolder.ItemQuery))
+		if (Query != aFolder.ItemQuery)
 		{
-			Query = Regex.Replace(Query, @"\s+", " ").Trim() + " ";
-
-			if (aScenes)
-			{
-				aFolder.SceneQuery = Query;
-				aFolder.SceneScroll = aFolder.SceneTagScroll = 0;
-			}
-			else
-			{
-				aFolder.ItemQuery = Query;
-				aFolder.ItemScroll = aFolder.ItemTagScroll = 0;
-			}
+			aFolder.ItemQuery = Regex.Replace(Query, @"\s+", " ").Trim() + " ";
+			aFolder.ItemScroll = aFolder.ItemTagScroll = 0;
 		}
 	}
 }

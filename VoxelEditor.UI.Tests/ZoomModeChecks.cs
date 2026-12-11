@@ -37,7 +37,7 @@ internal static class ZoomModeChecks
 				}
 			}
 			
-			mVoxelSprite.Save(Path.Combine(Scratch, "zoom_Fixture.vxx"), Data);
+			mVoxelSprite.Save(Path.Combine(Scratch, "zoom_Fixture.van"), Data);
 
 			foreach (var Native in new[] { false, true })
 			{

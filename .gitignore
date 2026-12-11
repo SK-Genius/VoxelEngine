@@ -2,6 +2,8 @@ bin/
 obj/
 Target/
 Assets/
+__pycache__/
 
 .*
 *.py
+!Tools/MigrateVan2.py

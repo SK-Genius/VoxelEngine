@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using static mV3;
 
-// In-memory editor aids. These objects are intentionally absent from .vxx,
+// In-memory editor aids. These objects are intentionally absent from .van,
 // .vgrp, environment and editing-session serializers.
 public static class mVoxelReferences
 {
@@ -19,8 +19,16 @@ public static class mVoxelReferences
 		public tV3 Position { get; internal set; }
 		public tInt32 Orientation { get; internal set; }
 		public tInt32 Alpha { get; internal set; } = 50;
+		public tV3 Tint { get; init; } = V3(255);
 		public tPart[] Parts { get; internal set; } = [];
 	}
+	public static tReference FromVoxels(mVoxelRenderer.tColor[,,] aVoxels, tInt32 aFrame, tInt32 aAlpha, tV3 aTint, tInt64 aRevision)
+	{
+		var Size = aVoxels.GetSize();
+		var Asset = new mVoxelAssets.tAsset("frame" + aFrame, "Frame " + (aFrame + 1), [], "", Size.X) { Dimensions = Size };
+		return new() { Id = -aFrame - 1, Path = "", Asset = Asset, Library = new(new Dictionary<tText, mVoxelAssets.tAsset>()), Anchor = Size / 2, Alpha = aAlpha, Tint = aTint, Parts = [new(new(Asset, aRevision, aVoxels.Length, aVoxels, null), new())] };
+	}
+
 	public sealed class tSession
 	{
 		public readonly List<tReference> Items = new();

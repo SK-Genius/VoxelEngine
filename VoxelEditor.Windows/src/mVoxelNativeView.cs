@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using ImGUI.SDL3;
 using SDL3;
@@ -6,6 +7,7 @@ using static mV2;
 using static mV3;
 using static mVoxelEditorWin;
 using static mVoxelRenderer;
+using static mVoxelFrameTimings.tPhase;
 
 internal static class mVoxelNativeView
 {
@@ -53,7 +55,9 @@ internal static class mVoxelNativeView
 		tV2 aSize
 	)
 	{
-		SDL.FlushRenderer(aContext.Renderer);
+		var Timings = aState.FrameTimings;
+		using (Timings.Measure(GpuFlush)) { SDL.FlushRenderer(aContext.Renderer); }
+		var Setup = Stopwatch.GetTimestamp();
 		var OutputSize = aSize / aState.Editor.RenderEnv.Camera.Samples;
 
 		if (!aState.GpuSurface || aState.Texture == IntPtr.Zero || aState.TextureSize != OutputSize)
@@ -98,19 +102,23 @@ internal static class mVoxelNativeView
 		var ShadowOffset = V2();
 		var ShadowOrigin = V3();
 		var Light = Editor.RenderEnv.LightDirection;
+		var ShadowMode = Scene?.ShadowMode ?? Editor.Shadow.Mode;
 
-		if (Scene == null)
+		if (ShadowMode != tShadowMode.Off && Editor.RenderEnv.HasDirectionalLight)
 		{
-			ShadowSize = GetShadowSize(V3(Editor.TargetBlock.GetLength(0)) * 3, Light);
-			ShadowOrigin = Editor.ViewCenter;
-		}
-		else if (Scene.ShadowMode != tShadowMode.Off && Light.Abs().Max() != 0)
-		{
-			var Bounds = mVoxelSceneEditor.Bounds(Scene, false);
-			var Layout = GetShadowLayout(Bounds.Min, Bounds.Max, Light, Scene.Center);
-			ShadowSize = Layout.Size;
-			ShadowOffset = Layout.Offset;
-			ShadowOrigin = Layout.Origin;
+			if (Scene == null)
+			{
+				ShadowSize = GetShadowSize(V3(Editor.TargetBlock.GetLength(0)) * 3, Light);
+				ShadowOrigin = Editor.ViewCenter;
+			}
+			else
+			{
+				var Bounds = mVoxelSceneEditor.Bounds(Scene, false);
+				var Layout = GetShadowLayout(Bounds.Min, Bounds.Max, Light, Scene.Center);
+				ShadowSize = Layout.Size;
+				ShadowOffset = Layout.Offset;
+				ShadowOrigin = Layout.Origin;
+			}
 		}
 
 		Editor.Shadow = new()
@@ -118,15 +126,22 @@ internal static class mVoxelNativeView
 			Size = ShadowSize,
 			Offset = ShadowOffset,
 			Origin = ShadowOrigin,
-			Mode = Scene?.ShadowMode ?? Editor.Shadow.Mode,
+			Mode = ShadowMode,
 			Deep = new tInt16[0, 0],
 		};
 		
 		var ReferenceLayers = Scene == null ? mVoxelReferencesView.PrepareGpu(aState, aRenderer, aSize) : 0;
+		Timings.Add(GpuSetup, Setup);
 		
 		// Keep pattern uploads, cache misses, composition and final shading in
 		// one compute scope. Render publishes the completed shared texture.
+		var ContextStart = Stopwatch.GetTimestamp();
 		using var Commands = Scene == null ? null : aRenderer.BeginCommands();
+		Timings.Add(GpuContext, ContextStart);
+		var QueryStart = Stopwatch.GetTimestamp();
+		using var Profile = aRenderer.MeasureGpu(aState.ProfileGpu && Timings.Active ? Timings.FrameNumber : 0);
+		Timings.Add(GpuTimingQueries, QueryStart);
+		var QueueStart = Stopwatch.GetTimestamp();
 		
 		aRenderer.Begin(
 			Editor.RenderEnv.Camera,
@@ -135,19 +150,21 @@ internal static class mVoxelNativeView
 			ShadowSize,
 			ShadowOffset,
 			ShadowOrigin,
-			Editor.Shadow.Mode
+			ShadowMode,
+			Editor.RenderEnv.LightColors
 		);
 		
 		if (Scene == null)
 		{
 			var Asset = aRenderer.GetAsset(Editor.TargetBlock, mVoxelSelection.RenderRevision(aState));
-			aRenderer.Queue(Asset, 0, -(Asset.Size / 2) - Editor.ViewCenter, 0, aSmoothing: Editor.ShowSmoothing);
+			var Smoothing = Editor.ShowSmoothing && Editor.RenderEnv.SmoothingEnabled;
+			aRenderer.Queue(Asset, 0, -(Asset.Size / 2) - Editor.ViewCenter, 0, aSmoothing: Smoothing);
 			var Selected = mVoxelSelection.HasSelection(aState);
 			
 			if (Selected)
 			{
 				var Selection = aRenderer.GetAsset(mVoxelSelection.Model(aState).Selected, mVoxelSelection.RenderRevision(aState));
-				aRenderer.Queue(Selection, 0, -(Selection.Size / 2) - Editor.ViewCenter, 1, aSmoothing: Editor.ShowSmoothing);
+				aRenderer.Queue(Selection, 0, -(Selection.Size / 2) - Editor.ViewCenter, 1, aSmoothing: Smoothing);
 			}
 			
 			var Keys =
@@ -157,6 +174,9 @@ internal static class mVoxelNativeView
 			| (Editor.Keys.HasFlag(mEvents.tKeys.MouseLeft) ? 8 : 0)
 			| (Editor.Keys.HasFlag(mEvents.tKeys.MouseRight) ? 16 : 0);
 			
+			Timings.Add(GpuQueue, QueueStart);
+			using var Submit = Timings.Measure(GpuSubmit);
+
 			aRenderer.Render(
 				Texture,
 				Editor.DebugRenderMode,
@@ -165,7 +185,8 @@ internal static class mVoxelNativeView
 				0,
 				false,
 				aCursor: Editor.MousePos,
-				aTool: Selected || mVoxelSelection.IsSelecting(aState) || Editor.EditMode is mVoxelEditor.tEditMode.Paint or mVoxelEditor.tEditMode.Pick
+				aBackground: mVoxelLightingUI.Packed(aState.Settings.BackgroundColor),
+				aTool: aState.Procedural.Draft != null || Selected || mVoxelSelection.IsSelecting(aState) || Editor.EditMode is mVoxelEditor.tEditMode.Paint or mVoxelEditor.tEditMode.Pick
 				? null
 				: (
 					Asset.Size,
@@ -183,19 +204,22 @@ internal static class mVoxelNativeView
 		}
 		else
 		{
-			RenderScene(aState, aRenderer, Texture);
+			RenderScene(aState, aRenderer, Texture, QueueStart);
 		}
 	}
 
 	private static void RenderScene(
 		tWindowState aState,
 		mGpuResidentRenderer.tRenderer aRenderer,
-		tNat32 aTexture
+		tNat32 aTexture,
+		tInt64 aQueueStart
 	)
 	{
 		var Scene = aState.Scene!;
 		ref var Editor = ref aState.Editor;
 		var Instances = mVoxelSceneEditor.RenderInstances(Scene);
+		var CastShadows = Editor.Shadow.Size != V2();
+		var Smoothing = Editor.RenderEnv.SmoothingEnabled;
 		
 		for (var I = 0; I < Instances.Count; I += 1)
 		{
@@ -205,7 +229,7 @@ internal static class mVoxelNativeView
 			if (
 				Instance.Light == null
 				&& !Scene.ShowAll
-				&& Scene.ShadowMode != tShadowMode.Off
+				&& CastShadows
 				&& mVoxelSceneEditor.FullAsset(Scene, Instance) is { } Full
 			)
 			{
@@ -235,6 +259,7 @@ internal static class mVoxelNativeView
 				Owner,
 				mVoxelEnvironment.Colors(Instance, Linked.Voxels),
 				aCastShadow: Scene.ShowAll && Instance.Light == null,
+				aSmoothing: Smoothing,
 				aView: mVoxelSceneEditor.View(Scene, Instance),
 				aBounds: mVoxelSceneEditor.FullAsset(Scene, Instance) is { } FullAsset ? mVoxelSceneEditor.AssetBounds(FullAsset, mVoxelEnvironment.Orientation(Instance)) : null
 			);
@@ -243,15 +268,20 @@ internal static class mVoxelNativeView
 		var Selected = mVoxelSceneEditor.SelectionBoxes(Scene)
 		.Select(a => (a.Min - Scene.Center, a.Max - Scene.Center)).ToArray();
 		
+		aState.FrameTimings.Add(GpuQueue, aQueueStart);
+		using var Submit = aState.FrameTimings.Measure(GpuSubmit);
+
 		aRenderer.Render(
 			aTexture,
 			Editor.DebugRenderMode,
 			true,
 			Scene.Center,
 			Scene.BaseHeight,
-			Scene.ShadowMode != tShadowMode.Off,
+			CastShadows,
 			Selected,
 			aGridStep: Scene.Metrics.Meter,
+			aBackground: mVoxelLightingUI.Packed(aState.Settings.BackgroundColor),
+			aGridColor: aState.Settings.GridColor,
 			aLighting: Editor.RenderEnv.PointLighting,
 			aDepthOutlineThreshold: Editor.RenderEnv.DepthOutlineThreshold,
 			aDepthOutlineRadius256: Editor.RenderEnv.DepthOutlineRadius256

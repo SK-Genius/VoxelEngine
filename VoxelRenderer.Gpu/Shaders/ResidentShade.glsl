@@ -1,15 +1,37 @@
-int depthCoverage(ivec2 uv, int depth) {
+uniform ivec3 ambientColor, directionalColor, gridColor;
+
+const int IRRADIANCE_SCALE = 255 * 256;
+ivec3 scaledIrradiance(int direct) { return ambientColor * 255 + directionalColor * direct; }
+
+int depthCoverage(ivec2 uv, int depth, int normal) {
 	int radius = clamp(depthOutlineRadius256, 256, 2048);
 	int limit = (radius + 255) / 256;
 	int coverage = 0;
+	ivec3 surface = ivec3(0);
+	int normalX = (normal << 24) >> 24, normalY = (normal << 16) >> 24;
+	if (abs(normalX) == 127 && normalY == 0) surface = inverseX;
+	else if (normalX == 0 && abs(normalY) == 127) surface = inverseY;
+	else if (normalX == 0 && normalY == 0) surface = inverseZ;
+	if (surface.z < 0) surface = -surface;
+	ivec2 projected = sampleOffset(uv);
 	for (int y = -limit; y <= limit; y++) {
 		for (int x = -limit; x <= limit; x++) {
+			// Rotate the sampling grid onto the center pixel's checkerboard parity.
 			int distance = int(sqrt(float((x * x + y * y) * 65536)));
-			ivec2 neighbor = uv + ivec2(x, y);
+			ivec2 neighbor = uv + ivec2(x + y, x - y);
 			if (distance == 0 || distance >= radius + 256 || !inside(neighbor, canvasSize.xy)) continue;
 			ivec4 other = frame[neighbor.x * canvasSize.y + neighbor.y];
-			int strength = other.x == 0 || other.y == EMPTY ? 256 :
-				clamp(((other.y - depth) * 2 - depthOutlineThreshold) * 256 / (depthOutlineThreshold * 3), 0, 256);
+			int strength = 256;
+			if (other.x != 0 && other.y != EMPTY) {
+				int delta = other.y - depth;
+				if (surface.z != 0 && normal == other.z) {
+					ivec2 offset = sampleOffset(neighbor) - projected;
+					int slope = surface.x * offset.x + surface.y * offset.y;
+					delta += (slope + sign(slope) * (surface.z / 2)) / surface.z;
+				}
+				int tolerance = abs(x) + abs(y) == 1 ? depthOutlineThreshold : depthOutlineThreshold * 2;
+				strength = clamp((delta * 2 - tolerance) * 256 / (tolerance * 3), 0, 256);
+			}
 			int width = radius * strength / 256;
 			coverage = max(coverage, strength * clamp(width + 256 - distance, 0, 256) / 256);
 			if (coverage == 256) return coverage;
@@ -29,19 +51,20 @@ void main() {
 		ivec3 normal = normalOf(value.z);
 		ivec3 world = positionOf(uv, value);
 		int s = normal.x * light.x + normal.y * light.y - normal.z * light.z;
-		int h;
+		int direct;
 		if (shadowMode == 2 && (mode == 0 || mode == 6)) {
 			int coverage = s > 0 ? surfaceShadowOcclusion(world + sign(normal), normal, 0) : 9;
-			h = 50 + (max(0, s) / 9) * (9 - coverage) / 9;
+			direct = (max(0, s) / 9) * (9 - coverage) / 9;
 		} else {
 			int distance = shadowDistance(world + sign(normal));
-			h = distance < 0 || s <= 0 ? 50 : 50 + s / 9;
+			direct = distance < 0 ? 0 : max(0, s) / 9;
 		}
 		ivec3 baseColor = colorRgb(value.x);
-		result = rgb(clamp((baseColor * h) >> 8, ivec3(0), ivec3(255)));
-		if (mode == 6) result = rgb(ivec3(clamp(vec3(float(h) / 256.0 * 255.0), vec3(0), vec3(255))));
+		ivec3 irradiance = scaledIrradiance(direct);
+		result = rgb(clamp(baseColor * irradiance / IRRADIANCE_SCALE, ivec3(0), ivec3(255)));
+		if (mode == 6) result = rgb(clamp(irradiance * 255 / IRRADIANCE_SCALE, ivec3(0), ivec3(255)));
 		if (hasLightMap != 0 && (mode == 0 || mode == 6)) {
-			vec3 illumination = vec3(float(h) / 256.0) + pointIrradiance(world, normal);
+			vec3 illumination = vec3(irradiance) / float(IRRADIANCE_SCALE) + pointIrradiance(world, normal);
 			lightMap[i] = vec4(illumination, 1);
 			ivec3 emission;
 			if (mode == 6 || showLightMap != 0) result = rgb(ivec3(clamp(illumination * 255.0, vec3(0), vec3(255))));
@@ -66,24 +89,23 @@ void main() {
 		ivec3 p;
 		if (hasLightMap != 0 && (mode == 0 || mode == 6) && plane(uv, -sceneCenter.z, p)) {
 			int coverage = shadowMode == 2 ? surfaceShadowOcclusion(p, ivec3(0, 0, 1), -1) : shadowDistance(p) < -1 ? 9 : 0;
-			int h = 50 + (max(0, -127 * light.z) / 9) * (9 - coverage) / 9;
-			vec3 illumination = vec3(float(h) / 256.0) + pointIrradiance(p, ivec3(0, 0, 127));
+			int direct = (max(0, -127 * light.z) / 9) * (9 - coverage) / 9;
+			vec3 illumination = vec3(scaledIrradiance(direct)) / float(IRRADIANCE_SCALE) + pointIrradiance(p, ivec3(0, 0, 127));
 			lightMap[i] = vec4(illumination, 1);
 			result = rgb(ivec3(clamp(illumination * 255.0, vec3(0), vec3(255))));
 		} else
 		if (showGround != 0 && mode == 0 && plane(uv, -sceneCenter.z, p)) {
-			if (shadowMode == 2) {
-				int coverage = surfaceShadowOcclusion(p, ivec3(0, 0, 1), -1);
-				ivec3 base = ivec3((result >> 16) & 255u, (result >> 8) & 255u, result & 255u);
-				result = rgb((base * (9 - coverage) + ivec3(196, 204, 211) * coverage) / 9);
-			} else if (shadowDistance(p) < -1)
-				result = 0xffc4ccd3u;
+			int strength = max(directionalColor.x, max(directionalColor.y, directionalColor.z));
+			int coverage = shadowMode == 2 ? surfaceShadowOcclusion(p, ivec3(0, 0, 1), -1) : shadowDistance(p) < -1 ? 9 : 0;
+			int opacity = coverage * strength;
+			ivec3 base = ivec3((result >> 16) & 255u, (result >> 8) & 255u, result & 255u);
+			result = rgb((base * (9 * 255 - opacity) + ivec3(196, 204, 211) * opacity) / (9 * 255));
 		}
 		if (showGrid != 0 && plane(uv, gridZ - sceneCenter.z, p)) {
 			p += sceneCenter;
 			if (abs(p.x - sceneCenter.x) <= 3 * gridStep && abs(p.y - sceneCenter.y) <= 3 * gridStep &&
 				((p.x % gridStep) == 0 || (p.y % gridStep) == 0))
-				result = 0xffe3e9edu;
+				result = rgb(gridColor);
 		}
 	}
 	if (mode == 2 && inside(uv, shadowSize.xy)) {
@@ -93,7 +115,7 @@ void main() {
 	if (depthOutlineThreshold > 0 && mode == 0 && showLightMap == 0 &&
 		value.x != 0 && value.y != EMPTY) {
 		ivec3 c = ivec3((result >> 16) & 255u, (result >> 8) & 255u, result & 255u);
-		int factor = 256 - 160 * depthCoverage(uv, value.y) / 256;
+		int factor = 256 - 160 * depthCoverage(uv, value.y, value.z) / 256;
 		result = rgb((c * factor) >> 8);
 	}
 	if (selectedInstance >= 0 && value.x != 0 && mode == 0) {

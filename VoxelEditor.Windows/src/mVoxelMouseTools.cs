@@ -10,9 +10,16 @@ internal static class mVoxelMouseTools
 	internal sealed class tState
 	{
 		internal tMode Mode;
+		internal tNat8 SelectedButton = 1;
+		internal mVoxelMouseBindings.tBinding? ObservedBinding;
+		internal readonly mVoxelMouseBindings.tBinding?[] Bindings = new mVoxelMouseBindings.tBinding?[3];
 		internal tReal32 HeightWheelRemainder;
 		internal tBool Ellipse;
 		internal tBool Square;
+		internal tBool PaintShape;
+		internal tBool RoundPaint = true;
+		internal tInt32 PaintDiameter = 1;
+		internal tText PaintDiameterText = "1";
 	}
 
 	internal static void Select(tWindowState S, tMode Mode)
@@ -26,14 +33,14 @@ internal static class mVoxelMouseTools
 
 	internal static tText Name(tWindowState S) => S.MouseTools.Mode switch
 	{
-		tMode.Pan => S.Scene == null ? "Pan view" : "Navigate",
+		tMode.Pan => S.Scene == null ? mVoxelToolCatalog.Get(mVoxelToolCatalog.tTool.Pan).Name : "Navigate",
 		tMode.Orbit => "Orbit view",
 		tMode.Zoom => "Zoom",
 		tMode.Light => "Light direction",
 		tMode.Move => "Move objects",
 		tMode.Rotate => "Rotate objects",
 		tMode.Place => "Place object",
-		_ => S.Scene != null ? "Select objects" : mVoxelSelection.IsSelecting(S) ? "Selection: " + S.Selection.Tool : mVoxelLayers.State(S).Choose && mVoxelLayers.State(S).Enabled ? "Choose planes" : mVoxelTools.Name(S.Editor.EditMode),
+		_ => S.MeshImport != null ? "Transform mesh" : S.Scene != null ? "Select objects" : mVoxelSelection.IsSelecting(S) ? "Selection: " + S.Selection.Tool : mVoxelLayers.State(S).Choose && mVoxelLayers.State(S).Enabled ? "Choose planes" : mVoxelTools.Name(S.Editor.EditMode),
 	};
 
 	internal static tIcon Icon(tWindowState S) => S.MouseTools.Mode switch
@@ -50,8 +57,26 @@ internal static class mVoxelMouseTools
 
 	private static tIcon EditIcon(tWindowState S)
 	{
+		if (S.MeshImport != null) { return S.MeshImport.Drag?.Rotate == true || mVoxelMeshGizmo.Hit(S).Rotate ? tIcon.Rotate : tIcon.Scale3; }
 		if (S.Scene != null) { return tIcon.Select; }
-		if (mVoxelSelection.IsSelecting(S)) { return S.Selection.Tool switch { mVoxelSelection.tTool.Move => tIcon.Move, mVoxelSelection.tTool.Scale => tIcon.Scale3, mVoxelSelection.tTool.Shear => tIcon.Tilt, _ => tIcon.Select }; }
+		
+		if (mVoxelSelection.IsSelecting(S))
+		{
+			if (S.Selection.Tool == mVoxelSelection.tTool.Transform)
+			{
+				return mVoxelSelection.HitTransform(S).Kind switch
+				{
+					mVoxelSelection.tHandleKind.Move => tIcon.Move,
+					mVoxelSelection.tHandleKind.Rotate => tIcon.Rotate,
+					mVoxelSelection.tHandleKind.Shear => tIcon.Tilt,
+					mVoxelSelection.tHandleKind.Pivot => tIcon.Pipette,
+					_ => tIcon.Scale3,
+				};
+			}
+			
+			return S.Selection.Tool switch { mVoxelSelection.tTool.Move => tIcon.Move, mVoxelSelection.tTool.Scale => tIcon.Scale3, mVoxelSelection.tTool.Shear => tIcon.Tilt, _ => tIcon.Select };
+		}
+		
 		var Planes = mVoxelLayers.State(S);
 		if (!Planes.Enabled) { return mVoxelTools.Icon(S.Editor.EditMode); }
 		if (Planes.Choose) { return tIcon.Layers; }
@@ -61,9 +86,12 @@ internal static class mVoxelMouseTools
 
 	private static tText EditHint(tWindowState S)
 	{
+		if (S.MeshImport != null) { return "Corners/edges: scale | Outside corners: rotate | Inside: move | Shift: ratio / 15 deg"; }
 		if (S.Scene != null) { return "Click to select; double-click to open"; }
+		if (S.Selection.Tool == mVoxelSelection.tTool.Transform) { return mVoxelSelection.TransformHint(S); }
 		if (mVoxelSelection.IsSelecting(S)) { return "Drag in an axis view to " + (S.Selection.Tool is mVoxelSelection.tTool.Select or mVoxelSelection.tTool.Deselect ? "draw the selection" : "transform the selection"); }
 		if (mVoxelLayers.State(S).Enabled) { return mVoxelLayers.State(S).Choose ? "Click an axis view to choose edit planes" : "Drag in an axis view to draw"; }
+		if (mVoxelSurfacePaint.Active(S)) { return "Hold the left mouse button to paint the visible surface"; }
 		return S.Editor.EditMode == mVoxelEditor.tEditMode.Pick ? "Click a voxel to sample its color" : "Click or drag to edit voxels";
 	}
 
@@ -91,48 +119,24 @@ internal static class mVoxelMouseTools
 		return Name(S) + " | " + Action + Wheel + (S.Scene == null ? " | Esc: cancel" : " | Ctrl+click: toggle | Esc: deselect");
 	}
 
-	internal static void DrawScene(mRef.tRef<tUIPanel> Row, tWindowState S)
-	{
-		foreach (
-			var (Mode, Icon, Label, Hint) in new[]
-			{
-				(tMode.Edit, tIcon.Select, "Select objects", "Click: select | Ctrl+click: add/remove | Esc: deselect all | Double-click: open"),
-				(tMode.Move, tIcon.Move, "Move objects", MoveHint),
-				(tMode.Rotate, tIcon.Rotate, "Rotate objects", RotationHint(S)),
-				(tMode.Place, tIcon.Build, "Place object", "Click to place the chosen item | Ctrl+click: add/remove selection"),
-			}
-		)
-		{
-			if (mVoxelChrome.Button(Row, S, "mouse-tool-" + Mode, Icon, Label, Hint, S.MouseTools.Mode == Mode)) { Select(S, Mode); }
-		}
-		
-		Row.AddText(Name(S));
-	}
-
-	internal static void DrawNavigation(mRef.tRef<tUIPanel> Row, tWindowState S)
-	{
-		Row.AddText("View");
-		
-		foreach (
-			var (Mode, Icon, Label, Hint) in new[]
-			{
-				(tMode.Pan, tIcon.Hand, S.Scene == null ? "Pan view" : "Navigate", "Drag to pan | Wheel: zoom at the pointer"),
-				(tMode.Orbit, tIcon.Orbit, "Orbit view", "Drag with the left mouse button to orbit the free view"),
-				(tMode.Zoom, tIcon.ZoomIn, "Zoom", "Drag up / down to zoom; the wheel also zooms"),
-				(tMode.Light, tIcon.Light, "Light direction", "Drag with the left mouse button to adjust the light"),
-			}
-		)
-		{
-			if (Mode == tMode.Zoom && S.Scene != null) { continue; }
-			if (mVoxelChrome.Button(Row, S, "mouse-tool-" + Mode, Icon, Label, Hint, S.MouseTools.Mode == Mode, aHeight: 28)) { Select(S, Mode); }
-		}
-		
-		if (mVoxelChrome.Button(Row, S, "mouse-fit", tIcon.Fit, "Fit view", "Fit the model or selection into the view | F", aHeight: 28)) { mVoxelNavigation.Frame(S); }
-	}
-
 	internal static void DrawBrush(mRef.tRef<tUIPanel> P, tWindowState S)
 	{
-		if (S.Scene != null || mVoxelLayers.State(S).Enabled || mVoxelSelection.IsSelecting(S)) { return; }
+		if (S.Scene != null || mVoxelSelection.IsSelecting(S)) { return; }
+		
+		if (S.Editor.EditMode == mVoxelEditor.tEditMode.Paint)
+		{
+			DrawPaint(P, S);
+			
+			if (!S.MouseTools.PaintShape || S.QuadView.Layers.Enabled)
+			{
+				return;
+			}
+		}
+		else if (S.QuadView.Layers.Enabled)
+		{
+			return;
+		}
+
 		P.AddText("Shape");
 		
 		P.AddListH(
@@ -144,6 +148,74 @@ internal static class mVoxelMouseTools
 				if (mVoxelChrome.Button(Row, S, "brush-square", tIcon.Square, "Equal sides", "Constrain the brush to a square / circle", S.MouseTools.Square, aCaption: "1:1")) { mVoxelPointer.Cancel(S); S.MouseTools.Mode = tMode.Edit; S.MouseTools.Square = !S.MouseTools.Square; }
 			}
 		);
+	}
+
+	private static void DrawPaint(mRef.tRef<tUIPanel> aRow, tWindowState aState)
+	{
+		var Tools = aState.MouseTools;
+		var Layers = aState.QuadView.Layers;
+		
+		if (mVoxelChrome.Button(aRow, aState, "paint-surface", tIcon.PaintFace, "Paint visible surface", "Hold to paint the visible surface", mVoxelSurfacePaint.Active(aState)))
+		{
+			Select(aState, tMode.Edit);
+			Tools.PaintShape = false;
+			mVoxelLayers.SetMode(aState, false);
+		}
+
+		if (Layers.Enabled)
+		{
+			return;
+		}
+
+		if (mVoxelChrome.Button(aRow, aState, "paint-shape", tIcon.PaintPlane, "Paint shape on plane", "Drag out a shape on one voxel plane", Tools.PaintShape && Tools.Mode == tMode.Edit))
+		{
+			Select(aState, tMode.Edit);
+			Tools.PaintShape = true;
+		}
+
+		if (Tools.PaintShape)
+		{
+			return;
+		}
+
+		if (mVoxelChrome.Button(aRow, aState, "paint-round", tIcon.Ellipse, "Round brush", "Round surface brush", Tools.RoundPaint))
+		{
+			Select(aState, tMode.Edit);
+			Tools.RoundPaint = true;
+		}
+
+		if (mVoxelChrome.Button(aRow, aState, "paint-square", tIcon.Square, "Square brush", "Square surface brush", !Tools.RoundPaint))
+		{
+			Select(aState, tMode.Edit);
+			Tools.RoundPaint = false;
+		}
+
+		var SizeId = new tUIId("paint-brush-size");
+		aState.Chrome.Hints[SizeId] = $"Brush diameter in screen pixels (1 to {mVoxelSurfacePaint.cMaxDiameter})";
+		
+		aRow.AddTextInput(
+			SizeId,
+			ref Tools.PaintDiameterText,
+			"Size (px)",
+			Style => Style with
+			{
+				Length = 92,
+				FieldHeight = 26,
+				TextStyle = Panel => Style.TextStyle(Panel).Resolve(Panel) with { Height = 18 },
+			}
+		);
+		
+		var Valid = tInt32.TryParse(Tools.PaintDiameterText, out var Size) && Size is >= 1 and <= mVoxelSurfacePaint.cMaxDiameter;
+		
+		if (Valid)
+		{
+			Tools.PaintDiameter = Size;
+		}
+
+		if (!Valid)
+		{
+			aRow.AddText($"1-{mVoxelSurfacePaint.cMaxDiameter} px", Style => Style with { Height = 18 });
+		}
 	}
 
 }

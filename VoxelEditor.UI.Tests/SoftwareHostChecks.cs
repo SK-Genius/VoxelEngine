@@ -58,7 +58,7 @@ internal static class SoftwareHostChecks
 						}
 					}
 					
-					mVoxelSprite.Save(Path.Combine(Scratch, $"s{N}_Test.vxx"), Data);
+					mVoxelSprite.Save(Path.Combine(Scratch, $"s{N}_Test.van"), Data);
 				}
 
 				Scene = new()

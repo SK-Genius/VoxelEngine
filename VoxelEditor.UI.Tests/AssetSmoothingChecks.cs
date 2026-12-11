@@ -58,7 +58,7 @@ internal static class AssetSmoothingChecks
 				CustomColors(Source).First = RGB(4, 0, 0);
 				CustomColors(Source).Second = RGB(0, 0, 4);
 				var Original = Source.Cast<tColor>().Select(a => a.Value).ToArray();
-				var PathName = Path.Combine(Folder, Native ? "gpu_Test.vxx" : "cpu_Test.vxx");
+				var PathName = Path.Combine(Folder, Native ? "gpu_Test.van" : "cpu_Test.van");
 				mVoxelSprite.Save(PathName, Source);
 				
 				using var State = new tWindowState
@@ -69,6 +69,7 @@ internal static class AssetSmoothingChecks
 					ShowView = true,
 				};
 				
+				State.Settings.Voxel.DepthOutlines = State.Settings.VoxelSpace.DepthOutlines;
 				State.File.AssetsDirectory = Folder;
 				mVoxelDocuments.Add(State, Source, PathName);
 				State.Editor.MousePos = V2(-1);
@@ -141,8 +142,8 @@ internal static class AssetSmoothingChecks
 				);
 				
 				Check(
-					!Before.SequenceEqual(State.Pixels) && State.Editor.Canvas.Rgb.Cast<tInt32>().Any(a => a != 0),
-					"Holding Space did not render reduced RGB sprites."
+					!Before.SequenceEqual(State.Pixels) && State.Editor.Canvas.Rgb.Cast<tInt32>().All(a => a == 0),
+					"Holding Space must smooth the geometry and keep palette colors."
 				);
 				
 				Check(
@@ -245,7 +246,7 @@ internal static class AssetSmoothingChecks
 				var Raw = CloneVoxels(Loaded);
 				CustomColors(Raw).Smoothing = false;
 				var RawId = Id + "raw";
-				mVoxelSprite.Save(Path.Combine(Folder, RawId + "_Raw.vxx"), Raw);
+				mVoxelSprite.Save(Path.Combine(Folder, RawId + "_Raw.van"), Raw);
 				Space(true);
 				
 				mVoxelDocuments.Add(
@@ -282,10 +283,7 @@ internal static class AssetSmoothingChecks
 				Revision = State.Editor.Revision;
 				History = State.History.Index;
 				
-				Check(
-					State.Editor.Canvas.Rgb.Cast<tInt32>().Any(a => a != 0),
-					"The scene editor must render enabled smoothing immediately without Space."
-				);
+				Check(State.Editor.Canvas.Rgb.Cast<tInt32>().All(a => a == 0), "Scene smoothing introduced mixed material colors.");
 				
 				Space(true);
 				
@@ -445,10 +443,16 @@ internal static class AssetSmoothingChecks
 				
 				Check(
 					State.Scene.Error.Length == 0 && mVoxelSceneEditor.RenderInstances(State.Scene).Count == 2
-					&& State.Editor.Canvas.Rgb.Cast<tInt32>().Any(a => a != 0)
+					&& State.Editor.Canvas.Rgb.Cast<tInt32>().All(a => a == 0)
 					&& !CustomColors(State.Scene.Linked[RawId].Voxels).Smoothing && !State.Editor.ShowSmoothing,
 					"Opening a nested group must immediately smooth enabled leaves and retain disabled leaf settings."
 				);
+
+				State.Settings.Scene.Smoothing = false;
+				Draw();
+				Check(!GroupFrame.SequenceEqual(State.Pixels), "The group did not apply smoothing to its enabled leaves.");
+				State.Settings.Scene.Smoothing = true;
+				Draw();
 				
 				Space(true);
 				Space(false);

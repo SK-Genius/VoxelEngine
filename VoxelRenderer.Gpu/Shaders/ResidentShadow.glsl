@@ -1,10 +1,8 @@
 uniform ivec3 shadowVoxelMin, shadowVoxelSize;
 void main() {
-	ivec3 local = ivec3(gl_GlobalInvocationID.x, int(gl_GlobalInvocationID.y) % shadowVoxelSize.y,
-					int(gl_GlobalInvocationID.y) / shadowVoxelSize.y);
-	if (any(greaterThanEqual(local, shadowVoxelSize)))
+	ivec3 q;
+	if (!voxelWorkPosition(shadowVoxelMin, shadowVoxelSize, q))
 		return;
-	ivec3 q = shadowVoxelMin + local;
 	int c = voxel(q);
 	if (c == 0 || (c & 128) != 0)
 		return;

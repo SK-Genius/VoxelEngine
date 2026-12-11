@@ -22,8 +22,8 @@ internal static class GroupColorChecks
 			var B = mVoxelSprite.Create(16);
 			B[4, 4, 4] = new() { Value = cCustomColor1 };
 			CustomColors(B).First = new() { Value = 73 };
-			mVoxelSprite.Save(Path.Combine(Folder, "a_Haar.vxx"), A);
-			mVoxelSprite.Save(Path.Combine(Folder, "b_Hut.vxx"), B);
+			mVoxelSprite.Save(Path.Combine(Folder, "a_Haar.van"), A);
+			mVoxelSprite.Save(Path.Combine(Folder, "b_Hut.van"), B);
 			var Inner = new tEnvironment { Assets = ["a", "b"], Instances = [new() { CustomColor1 = 20 }, new() { CustomColor2 = 35, Position = [10, 0, 0] }, new() { AssetIndex = 1, Position = [20, 0, 0] }] };
 			mVoxelEnvironment.Save(Path.Combine(Folder, "inner_Kopf.vgrp"), Inner);
 			var Outer = new tEnvironment { Assets = ["inner"], Instances = [new(), new() { Position = [0, 12, 0], PartColors = new() { ["a@0/1"] = 62 } }] };

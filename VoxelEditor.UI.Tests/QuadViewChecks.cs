@@ -36,7 +36,7 @@ internal static class QuadViewChecks
 				}
 			}
 			
-			var Item = Path.Combine(Folder, "quad_Stuhl.vxx");
+			var Item = Path.Combine(Folder, "quad_Stuhl.van");
 			mVoxelSprite.Save(Item, Source);
 			
 			foreach (var Native in new[] { false, true })
@@ -130,6 +130,7 @@ internal static class QuadViewChecks
 					State.ControlDown = false;
 					Button(true, 1, Point.X, Point.Y);
 					Draw();
+					Check(State.Pointer.Kind == mVoxelPointer.tKind.SurfacePaint && State.History.Pending != null, "The surface brush did not preview its hit in view " + Index);
 					Button(false, 1, Point.X, Point.Y);
 					Draw();
 					State.ControlDown = false;
@@ -204,7 +205,7 @@ internal static class QuadViewChecks
 				Draw();
 				Motion(OtherX, OtherY);
 				Draw();
-				Check(State.QuadView.Active == 3 && State.Pointer.Kind == mVoxelPointer.tKind.VoxelAction, "Dragging across a separator switched the editing camera.");
+				Check(State.QuadView.Active == 3 && State.Pointer.Kind == mVoxelPointer.tKind.SurfacePaint, "Dragging across a separator switched the editing camera.");
 				Button(false, 1, OtherX, OtherY);
 				Draw();
 				State.ControlDown = false;

@@ -12,6 +12,7 @@ using static mVoxelRenderer;
 internal static class mVoxelDocuments
 {
 	internal static tText TypeLabel(tWindowState aState) =>
+	aState.Animation is { Clip.Frames.Count: > 1 } ? "VOXEL ANIMATION (.van)" :
 	mVoxelEditorCommands.IsVoxelItem(aState)
 	? $"VOXEL ITEM ({(aState.File.Path == null ? mVoxelSprite.cExtension : System.IO.Path.GetExtension(aState.File.Path))})"
 	: mVoxelGroups.IsGroup(aState.File.Path) ? "GROUP (.vgrp)" : "SCENE (.venv)";
@@ -30,8 +31,12 @@ internal static class mVoxelDocuments
 		public tReal32 VoxelViewScale = 1;
 		public mVoxelQuadView.tState QuadView = new();
 		public mVoxelSelection.tState Selection = new();
+		public mVoxelMeshImport.tSession? MeshImport;
 		public mVoxelMouseTools.tState MouseTools = new();
+		public mVoxelProcedural.tState Procedural = new();
+		public mVoxelPanels.tState Panels = new();
 		public mVoxelReferencesView.tState References = new();
+		public mVoxelAnimationEditor.tState? Animation;
 	}
 
 	internal static void Capture(tWindowState aState)
@@ -59,13 +64,18 @@ internal static class mVoxelDocuments
 		Document.VoxelViewScale = aState.VoxelViewScale;
 		Document.QuadView = aState.QuadView;
 		Document.Selection = aState.Selection;
+		Document.MeshImport = aState.MeshImport;
 		Document.MouseTools = aState.MouseTools;
+		Document.Procedural = aState.Procedural;
+		Document.Panels = aState.Panels;
 		Document.References = aState.References;
+		Document.Animation = aState.Animation;
 	}
 
 	internal static void Activate(tWindowState aState, tInt32 aIndex)
 	{
 		mVoxelEditorFiles.CancelInteraction(aState);
+		mVoxelAnimationEditor.Store(aState);
 		Capture(aState);
 		Restore(aState, aIndex);
 	}
@@ -93,8 +103,12 @@ internal static class mVoxelDocuments
 		aState.VoxelViewScale = Document.VoxelViewScale;
 		aState.QuadView = Document.QuadView;
 		aState.Selection = Document.Selection;
+		aState.MeshImport = Document.MeshImport;
 		aState.MouseTools = Document.MouseTools;
+		aState.Procedural = Document.Procedural;
+		aState.Panels = Document.Panels;
 		aState.References = Document.References;
+		aState.Animation = Document.Animation;
 		if (aState.QuadView.Initialized) { mVoxelQuadView.Load(aState, aState.QuadView.Active); }
 		// Picking needs a fresh resident frame after restoring any document/pane.
 		if (Renderer is mGpuResidentRenderer.tRenderer) { aState.Editor.Canvas.Size = V2(); }
@@ -112,11 +126,14 @@ internal static class mVoxelDocuments
 		tColor[,,] aVoxels,
 		tText? aPath,
 		mVoxelSceneEditor.tSceneState? aScene = null,
-		tText? aDirectory = null
+		tText? aDirectory = null,
+		mVoxelAnimation.tClip? aAnimation = null,
+		tBool aShowTimeline = true
 	)
 	{
 		if (aScene == null) { mVoxelSprite.ValidateSize(aVoxels.GetSize()); }
 		mVoxelEditorFiles.CancelInteraction(aState);
+		mVoxelAnimationEditor.Store(aState);
 		Capture(aState);
 		
 		var Directory =
@@ -154,8 +171,12 @@ internal static class mVoxelDocuments
 		mVoxelQuadView.Detach(aState);
 		aState.QuadView = new();
 		aState.Selection = new();
+		aState.MeshImport = null;
 		aState.MouseTools = new();
+		aState.Procedural = new();
+		aState.Panels = new() { Active = aScene != null ? mVoxelPanels.tPanel.Assets : mVoxelPanels.tPanel.Properties };
 		aState.References = new();
+		aState.Animation = aAnimation == null ? null : new() { Clip = aAnimation, ShowTimeline = aShowTimeline, Fps = aAnimation.FramesPerSecond.ToString(System.Globalization.CultureInfo.InvariantCulture), Reference = aAnimation.Frames[0].Reference.ToString() };
 		var Size = aState.Editor.Canvas.Size;
 		aState.Editor = mVoxelEditor.Create(Size, 1, Renderer is not mGpuResidentRenderer.tRenderer);
 		aState.Editor.TargetBlock = aVoxels;
@@ -179,6 +200,13 @@ internal static class mVoxelDocuments
 		aState.SidebarScroll = 0;
 		aState.VoxelViewScale = 1;
 		SetIsometricView(aState);
+
+		if (aScene != null && !mVoxelGroups.IsGroup(aPath))
+		{
+			var Lighting = aScene.Data.Lighting ??= mVoxelEnvironment.tSceneLighting.Default with { Colors = aState.Settings.LightColors };
+			RestoreLightDirection(aState, Lighting.Direction);
+		}
+
 		mVoxelWorkspace.Defaults(aState);
 
 		if (aScene == null && aVoxels.GetLength(0) >= 128)
@@ -198,11 +226,14 @@ internal static class mVoxelDocuments
 		aState.ActiveDocument = aState.Documents.Count - 1;
 		aState.WorkspaceTab = mVoxelWorkspace.tTab.Document;
 		aState.RevealTab = true;
+		mVoxelMouseBindings.LoadDefaults(aState);
 		Capture(aState);
 	}
 
 	internal static void RemoveActive(tWindowState aState)
 	{
+		aState.MeshImport?.Cancel?.Cancel();
+		mVoxelAnimationEditor.Store(aState);
 		Capture(aState);
 		mVoxelQuadView.Detach(aState);
 		aState.QuadView.Dispose();
@@ -216,10 +247,14 @@ internal static class mVoxelDocuments
 		else
 		{
 			aState.ActiveDocument = -1;
+			aState.MeshImport = null;
 			aState.Selection = new();
 			aState.MouseTools = new();
+			aState.Procedural = new();
+			aState.Panels = new();
 			aState.References = new();
 			aState.Scene = null;
+			aState.Animation = null;
 			aState.History = new();
 			aState.File.Path = null;
 			aState.File.SavedRevision = aState.Editor.Revision;
@@ -291,7 +326,7 @@ internal static class mVoxelDocuments
 				a => a with { MinSpacing = 3, Padding = tUIPadding.All(2) },
 				aP =>
 				{
-					if (aState.Documents.Count > Count && aP.AddButton(new("tabs-prev"), "<"))
+					if (aState.Documents.Count > Count && mVoxelChrome.Button(aP, aState, "tabs-prev", mVoxelIcons.tIcon.Left, "Previous tabs", "Previous document tabs", aWidth: 24, aHeight: 28))
 					{
 						aState.TabPage = Math.Max(0, aState.TabPage - 1);
 					}
@@ -303,7 +338,7 @@ internal static class mVoxelDocuments
 						var Name =
 						Document.Path == null
 						? Document.Scene == null
-						? "New item"
+						? Document.MeshImport == null ? "New item" : "Mesh: " + System.IO.Path.GetFileName(Document.MeshImport.Path)
 						: "New scene"
 						: Path.GetFileNameWithoutExtension(Document.Path);
 						
@@ -312,7 +347,7 @@ internal static class mVoxelDocuments
 							Name = Asset.Name;
 						}
 						
-						var Dirty = Document.Editor.Revision != Document.SavedRevision;
+						var Dirty = Document.Procedural.Draft != null || Document.MeshImport != null || Document.Editor.Revision != Document.SavedRevision;
 
 						if (
 							aP.AddButton(
@@ -337,7 +372,7 @@ internal static class mVoxelDocuments
 							Activate(aState, Index);
 						}
 
-						if (aP.AddButton(new($"tab-close-{Document.Id}"), "x"))
+						if (mVoxelChrome.Button(aP, aState, $"tab-close-{Document.Id}", mVoxelIcons.tIcon.Close, "Close " + Name, "Close " + Name + " | Ctrl+F4", aWidth: 28, aHeight: 28))
 						{
 							Activate(aState, Index);
 							mVoxelEditorFiles.Request(aState, aContext, mVoxelEditorFiles.tAction.CloseTab);
@@ -345,7 +380,7 @@ internal static class mVoxelDocuments
 						}
 					}
 
-					if (aState.Documents.Count > Count && aP.AddButton(new("tabs-next"), ">"))
+					if (aState.Documents.Count > Count && mVoxelChrome.Button(aP, aState, "tabs-next", mVoxelIcons.tIcon.Right, "Next tabs", "Next document tabs", aWidth: 24, aHeight: 28))
 					{
 						aState.TabPage = Math.Min(
 							Math.Max(0, (aState.Documents.Count - 1) / Count),
@@ -379,11 +414,12 @@ internal static class mVoxelDocuments
 		
 		Button(
 			"tab-plus",
-			"+",
+			"Library",
 			MathF.Min(Width - 34, DocumentStart + 4 + Right),
 			32,
 			aState.WorkspaceTab == mVoxelWorkspace.tTab.Library,
-			() => mVoxelWorkspace.Show(aState, mVoxelWorkspace.tTab.Library)
+			() => mVoxelWorkspace.Show(aState, mVoxelWorkspace.tTab.Library),
+			mVoxelIcons.tIcon.Add
 		);
 
 		void Button(tText aId, tText aText, tReal32 aX, tReal32 aWidth, tBool aActive, Action aAction, mVoxelIcons.tIcon? aIcon = null)

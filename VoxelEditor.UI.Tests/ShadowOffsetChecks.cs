@@ -34,7 +34,7 @@ internal static class ShadowOffsetChecks
 				}
 			}
 
-			mVoxelSprite.Save(Path.Combine(Scratch, "caster_Shadow.vxx"), Data);
+			mVoxelSprite.Save(Path.Combine(Scratch, "caster_Shadow.van"), Data);
 			
 			using var State = new tWindowState
 			{

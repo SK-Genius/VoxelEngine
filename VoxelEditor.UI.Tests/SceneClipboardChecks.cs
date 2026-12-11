@@ -28,8 +28,8 @@ internal static class SceneClipboardChecks
 			for (var Y = 1; Y < 7; Y++)
 			for (var X = 1; X < 7; X++) { Voxels[X, Y, Z] = new() { Value = cCustomColor1 }; }
 
-			mVoxelSprite.Save(Path.Combine(Folder, "leaf_Item.vxx"), Voxels);
-			mVoxelSprite.Save(Path.Combine(Folder, "unused_Other.vxx"), Voxels);
+			mVoxelSprite.Save(Path.Combine(Folder, "leaf_Item.van"), Voxels);
+			mVoxelSprite.Save(Path.Combine(Folder, "unused_Other.van"), Voxels);
 			mVoxelEnvironment.Save(Path.Combine(Folder, "inner_Inner.vgrp"), new() { Assets = ["leaf"], Instances = [new() { Position = [0, 9, 0], MirrorX = true }] });
 			mVoxelEnvironment.Save(Path.Combine(Folder, "assembly_Assembly.vgrp"), new() { Assets = ["inner"], Instances = [new() { Rotation = 1 }] });
 

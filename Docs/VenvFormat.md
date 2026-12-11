@@ -23,6 +23,10 @@ gridStep=8
 roomHeight=96
 storeyHeight=104
 floorHeights=0,104
+lighting:
+|ambient=50,50,50
+|directional=255,255,255
+|direction=5,-3,-9
 assets:
 |0=m001
 instances:
@@ -53,6 +57,13 @@ inherit the asset default.
 Light instances have `assetIndex=-1` and a `light` record. Its defaults
 are `color=255,240,210`, `brightness=2`, and `shadows=2`. Shadow modes are
 0 (off), 1 (screen space), and 2 (voxel space).
+
+The optional top-level `lighting` record is specific to `.venv`. It stores
+`ambient` and `directional` as RGB values from 0 to 255 and `direction` as
+an integer light vector whose largest absolute component is 9. The zero
+vector disables directional lighting. When opening a scene without
+`lighting`, the editor copies the global light colors and uses the default
+direction shown above. The next save writes these values into the scene.
 
 Dimensions and `floorHeights` are optional. Without dimension settings, the
 defaults are 32 voxels per meter, a grid step of 8, a room height of 96, and a

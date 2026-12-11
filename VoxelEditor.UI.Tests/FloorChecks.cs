@@ -51,8 +51,8 @@ internal static class FloorChecks
 			CustomColors(Column).First = RGB(4, 2, 1);
 			CustomColors(Column).Second = RGB(1, 3, 3);
 			ShareCustomColors(Column, Cut);
-			mVoxelSprite.Save(Path.Combine(Folder, "column_Saeule.vxx"), Column);
-			mVoxelSprite.Save(Path.Combine(Folder, "cut_Referenz.vxx"), Cut);
+			mVoxelSprite.Save(Path.Combine(Folder, "column_Saeule.van"), Column);
+			mVoxelSprite.Save(Path.Combine(Folder, "cut_Referenz.van"), Cut);
 			var Floor = mVoxelSprite.Create(32);
 			
 			for (var Y = 0; Y < 27; Y++)
@@ -63,7 +63,7 @@ internal static class FloorChecks
 				}
 			}
 			
-			mVoxelSprite.Save(Path.Combine(Folder, "floor_Boden.vxx"), Floor);
+			mVoxelSprite.Save(Path.Combine(Folder, "floor_Boden.van"), Floor);
 			var SceneFile = Path.Combine(Folder, "house.venv");
 			
 			mVoxelEnvironment.tEnvironment Data() =>

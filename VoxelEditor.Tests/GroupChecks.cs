@@ -71,7 +71,7 @@ internal static class GroupChecks
 		{
 			var Voxels = mVoxelSprite.Create(16);
 			Voxels[2, 3, 4] = RGB(4, 2, 1);
-			mVoxelSprite.Save(Path.Combine(Folder, "leaf_Item[test].vxx"), Voxels);
+			mVoxelSprite.Save(Path.Combine(Folder, "leaf_Item[test].van"), Voxels);
 			var Group = new tEnvironment { Assets = ["leaf"], Instances = [new(), new() { Position = [12, -5, 4], Rotation = 1 }] };
 			var GroupPath = Path.Combine(Folder, mVoxelAssets.FileName("g1", "Sitzgruppe", ["Wohnen", "wohnen"], 0));
 			mVoxelEnvironment.Save(GroupPath, Group);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using ImGUI;
@@ -14,6 +15,8 @@ internal static class SmoothScaleChecks
 	internal static tInt32 Run(mUIContext.tUIContext aContext, tText? aScreenshots)
 	{
 		var Checks = 0;
+		var SoftwarePixels = new Dictionary<tSmoothingMode, tInt32[]>();
+		var DownscalePixels = new Dictionary<tText, tInt32[]>();
 		
 		void Check(tBool aCondition, tText aMessage)
 		{
@@ -32,7 +35,7 @@ internal static class SmoothScaleChecks
 		{
 			foreach (var Native in new[] { false, true })
 			{
-				Console.WriteLine("Smooth 3x SDL: " + (Native ? "GPU" : "Software"));
+				Console.WriteLine("Voxel upscale SDL: " + (Native ? "GPU" : "Software"));
 				var Folder = Path.Combine(Scratch, Native ? "GPU" : "CPU");
 				Directory.CreateDirectory(Folder);
 				var Source = mVoxelSprite.Create(32);
@@ -63,7 +66,7 @@ internal static class SmoothScaleChecks
 				Source[18, 10, 11] = RGB(0, 0, 4);
 				CustomColors(Source).First = RGB(4, 1, 0);
 				CustomColors(Source).Second = RGB(0, 3, 4);
-				var SourcePath = Path.Combine(Folder, "shape_UserName[own].vxx");
+				var SourcePath = Path.Combine(Folder, "shape_UserName[own].van");
 				mVoxelSprite.Save(SourcePath, Source);
 				var OriginalFile = File.ReadAllBytes(SourcePath);
 				
@@ -140,9 +143,9 @@ internal static class SmoothScaleChecks
 				);
 				
 				Check(
-					State.Editor.TargetBlock[48, 72, 48].Value == (cCustomColor2 | cTransparent)
+					State.Editor.TargetBlock[48, 72, 48].IsEmpty()
 					&& State.Editor.TargetBlock[47, 71, 47].IsEmpty(),
-					"The editor did not fill the empty-source corner with its matching Y/Z face color while keeping its center empty."
+					"Strict 3x Shrink filled a corner or the centre of an empty source cell."
 				);
 				
 				Check(
@@ -214,16 +217,16 @@ internal static class SmoothScaleChecks
 				);
 				
 				Invoke("file-save");
-				Check(State.File.Dialog == mVoxelEditorFiles.tDialog.None && State.File.Path == SourcePath && !mVoxelEditorFiles.IsDirty(State), "Size changes must save in place as VXX.");
+				Check(State.File.Dialog == mVoxelEditorFiles.tDialog.None && State.File.Path == SourcePath && !mVoxelEditorFiles.IsDirty(State), "Size changes must save in place as VAN.");
 				Check(mVoxelAssets.TryParse(SourcePath, out var SavedAsset) && SavedAsset.Id == "shape" && SavedAsset.Name == "UserName" && SavedAsset.Tags.SequenceEqual(new[] { "own" }), "Saving changed stable ID, name or tags.");
-				Check(mVoxelSprite.Load(SourcePath).Cast<tColor>().Select(C => C.Value).SequenceEqual(ScaledBytes), "Saved VXX differs from the edited model.");
+				Check(mVoxelSprite.Load(SourcePath).Cast<tColor>().Select(C => C.Value).SequenceEqual(ScaledBytes), "Saved VAN differs from the edited model.");
 				Invoke("edit-undo");
 				Invoke("file-save");
 				Check(State.File.Dialog == mVoxelEditorFiles.tDialog.None && mVoxelSprite.Load(SourcePath).GetLength(0) == 32, "Saving an undone size change failed.");
 				mVoxelDocuments.Add(State, mVoxelSprite.Create(64), null);
-				Check(mVoxelEditorCommands.CanScale3Smooth(State), "64-to-256 padded upscale rejected.");
+				Check(mVoxelEditorCommands.UpscaleEdge(State, tSmoothingMode.Shrink3) == 256, "64-to-256 padded upscale rejected.");
 				State.Editor.TargetBlock[32, 32, 32] = RGB(2, 3, 1);
-				mVoxelEditorCommands.Scale3Smooth(State);
+				mVoxelEditorCommands.Upscale(State, tSmoothingMode.Shrink3);
 				Draw();
 				Check(State.Editor.TargetBlock.GetLength(0) == 256 && State.Editor.TargetBlock[129, 129, 129] == RGB(2, 3, 1) && State.Pixels.Any(P => P != State.Pixels[0]), "The largest supported cube did not retain and render the scaled source.");
 				Check(!Native || State.Editor.RenderEnv.Renderer is mGpuResidentRenderer.tRenderer && State.RendererError.Length == 0, "The 256 cube caused GPU fallback.");
@@ -235,7 +238,10 @@ internal static class SmoothScaleChecks
 				Invoke("model-scale3-smooth");
 				
 				Check(
-					!mVoxelEditorCommands.CanScale3Smooth(State)
+					mVoxelEditorCommands.UpscaleEdge(State, tSmoothingMode.Shrink3) == 0
+					&& mVoxelEditorCommands.UpscaleEdge(State, tSmoothingMode.Shrink2) == 256
+					&& mVoxelEditorCommands.UpscaleEdge(State, tSmoothingMode.Expand2) == 0
+					&& mVoxelEditorCommands.UpscaleEdge(State, tSmoothingMode.Off, 2) == 256
 					&& ReferenceEquals(Oversized, State.Editor.TargetBlock)
 					&& State.History.Changes.Count == 0,
 					"An oversized upscale changed the document or its history."
@@ -246,7 +252,7 @@ internal static class SmoothScaleChecks
 				mVoxelDocuments.Add(State, SelectionSource, null);
 				mVoxelSelection.SelectAll(State);
 				mVoxelSelection.Model(State).Pivot = new(1, 2, 3);
-				mVoxelEditorCommands.Scale3Smooth(State);
+				mVoxelEditorCommands.Upscale(State, tSmoothingMode.Shrink3);
 				Check(State.Editor.TargetBlock.GetLength(0) == 32 && !mVoxelSelection.HasSelection(State) && State.History.Changes.Count == 1, "Scaling a selection must be one document edit.");
 				mVoxelHistory.Step(State);
 				var RestoredSelection = mVoxelSelection.Model(State);
@@ -254,16 +260,163 @@ internal static class SmoothScaleChecks
 				mVoxelHistory.Step(State, true);
 				Check(State.Editor.TargetBlock.GetLength(0) == 32 && !mVoxelSelection.HasSelection(State), "Redo of a selection size change failed.");
 				Draw();
+
+				var First = mVoxelSprite.Create(4);
+				First[0, 0, 0] = First[1, 0, 0] = new() { Value = cCustomColor1 | cTransparent };
+				First[3, 2, 1] = new() { Value = cCustomColor2 };
+				CustomColors(First).First = RGB(4, 1, 0);
+				CustomColors(First).SmoothMode = tSmoothingMode.Stay3;
+				var Second = CloneVoxels(First);
+				Second[3, 3, 3] = RGB(0, 1, 4);
+				var Clip = mVoxelAnimation.Create(First);
+				Clip.Frames.Add(new() { Voxels = Second, Reference = 1 });
+				mVoxelDocuments.Add(State, First, Path.Combine(Folder, "clip_Test.van"), aAnimation: Clip, aShowTimeline: false);
+				mVoxelAnimationEditor.Select(State, 1);
+				Draw();
+				
+				foreach (var Invalid in new[] { "0", "1", "-2", "2.5", "65", "2147483648" })
+				{
+					aContext.QueueUIAutomationRequest(new(new("model-blocky-factor"), mUIAutomationShared.tAction.SetValue, Invalid));
+					Invoke("model-scale-blocky");
+					Check(State.History.Index == 0 && ReferenceEquals(State.Editor.TargetBlock, Second), $"Blocky accepted invalid factor {Invalid}.");
+				}
+
+				aContext.QueueUIAutomationRequest(new(new("model-blocky-factor"), mUIAutomationShared.tAction.SetValue, "5"));
+				
+				foreach (
+					var (Id, Mode, Edge) in new[]
+					{
+						("model-scale-blocky", tSmoothingMode.Off, 32),
+						("model-scale2-shrink", tSmoothingMode.Shrink2, 8),
+						("model-scale2-extend", tSmoothingMode.Expand2, 16),
+						("model-scale3-smooth", tSmoothingMode.Shrink3, 16),
+						("model-scale3-stay", tSmoothingMode.Stay3, 16),
+						("model-scale3-extend", tSmoothingMode.Expand3, 32),
+					}
+				)
+				{
+					Invoke(Id);
+					var Button = aContext.State.ElementRectsPrev[new(Id)];
+					Check(Button.Pos.X >= 0 && Button.Pos.X + Button.Size.X <= cSidebarWidth, $"Upscale button does not fit the sidebar for {Id}.");
+					Check(State.History.Index == 1 && State.Animation!.Index == 1 && State.Editor.TargetBlock.GetLength(0) == Edge, $"Wrong document size or history for {Id}.");
+					
+					if (Native) { Check(State.Pixels.SequenceEqual(SoftwarePixels[Mode]), $"Software and GPU render different voxels after {Id}."); }
+					else { SoftwarePixels.Add(Mode, State.Pixels.ToArray()); }
+					
+					Invoke("file-save");
+					var Saved = mVoxelAnimation.Load(State.File.Path!);
+					Check(Saved.Frames.Count == 2 && Saved.Frames[1].Reference == 1, $"Upscale changed frame references for {Id}.");
+					
+					for (var I = 0; I < Saved.Frames.Count; I++)
+					{
+						var Input = I == 0 ? First : Second;
+						var Grid = Saved.Frames[I].Voxels;
+						var Smooth = Mode == tSmoothingMode.Off ? null : Input.ScaleSmooth(Mode);
+						var Width = Smooth?.GetLength(0) ?? 20;
+						var Offset = (Edge - Width) / 2;
+						var Expected = mVoxelSprite.Create(Edge);
+						
+						for (var X = 0; X < Width; X++)
+						for (var Y = 0; Y < Width; Y++)
+						for (var Z = 0; Z < Width; Z++)
+						{
+							Expected[Offset + X, Offset + Y, Offset + Z] = Smooth == null ? Input[X / 5, Y / 5, Z / 5] : Smooth[X, Y, Z];
+						}
+
+						Check(Grid.GetLength(0) == Edge && CustomColors(Grid).Same(CustomColors(Input)) && Grid.Cast<tColor>().SequenceEqual(Expected.Cast<tColor>()), $"Wrong saved voxels, padding or materials for {Id}, frame {I}.");
+					}
+
+					Invoke("edit-undo");
+					Check(State.History.Index == 0 && State.Animation!.Clip.Frames.All(F => F.Voxels.GetLength(0) == 4) && State.Editor.TargetBlock.Cast<tColor>().SequenceEqual(Second.Cast<tColor>()), $"Undo did not restore the animation for {Id}.");
+				}
+
+				var DownscaleFirst = mVoxelSprite.Create(8);
+				var Full = RGB(4, 0, 0);
+				var Majority = RGBA(0, 4, 0, true);
+				var Partial = RGB(0, 0, 4);
+				
+				for (var I = 0; I < 27; I++)
+				{
+					DownscaleFirst[I / 9, I / 3 % 3, I % 3] = Full;
+					
+					if (I < 14)
+					{
+						DownscaleFirst[3 + I / 9, I / 3 % 3, I % 3] = Majority;
+					}
+				}
+
+				DownscaleFirst[7, 0, 0] = Partial;
+				var DownscaleSecond = CloneVoxels(DownscaleFirst);
+				DownscaleSecond[7, 0, 0] = Partial.WithTransparency(true);
+				var DownscaleClip = mVoxelAnimation.Create(DownscaleFirst);
+				DownscaleClip.Frames.Add(new() { Voxels = DownscaleSecond, Reference = 1 });
+				mVoxelDocuments.Add(State, DownscaleFirst, Path.Combine(Folder, "downscale_Test.van"), aAnimation: DownscaleClip, aShowTimeline: false);
+				mVoxelAnimationEditor.Select(State, 1);
+				Draw();
+				aContext.QueueUIAutomationRequest(new(new("model-blocky-factor"), mUIAutomationShared.tAction.SetValue, "2.5"));
+				Invoke("model-downscale-expand");
+				Check(State.History.Index == 0 && ReferenceEquals(State.Editor.TargetBlock, DownscaleSecond), "Downscale accepted a fractional factor.");
+				aContext.QueueUIAutomationRequest(new(new("model-blocky-factor"), mUIAutomationShared.tAction.SetValue, "3"));
+
+				foreach (var (Id, Count) in new[] { ("model-downscale-shrink", 1), ("model-downscale-stay", 2), ("model-downscale-expand", 3) })
+				{
+					Invoke(Id);
+					var Button = aContext.State.ElementRectsPrev[new(Id)];
+					Check(Button.Pos.X >= 0 && Button.Pos.X + Button.Size.X <= cSidebarWidth, $"Downscale button does not fit the sidebar for {Id}.");
+					var Grid = State.Editor.TargetBlock;
+					
+					Check(
+						State.History.Index == 1 && State.Animation!.Index == 1
+						&& Grid.GetSize() == V3(4) && Grid.Cast<tColor>().Count(C => !C.IsEmpty()) == Count
+						&& Grid[0, 0, 0] == Full && Grid[1, 0, 0] == (Count >= 2 ? Majority : default)
+						&& Grid[2, 0, 0] == (Count == 3 ? Partial.WithTransparency(true) : default),
+						$"Wrong padded grid, material or history after {Id}."
+					);
+					
+					Check(State.Pixels.Any(P => P != State.Pixels[0]), $"No geometry was rendered after {Id}.");
+					
+					if (Native)
+					{
+						Check(State.Pixels.SequenceEqual(DownscalePixels[Id]), $"Software and GPU render different voxels after {Id}.");
+					}
+					else
+					{
+						DownscalePixels.Add(Id, State.Pixels.ToArray());
+					}
+
+					Invoke("file-save");
+					var Saved = mVoxelAnimation.Load(State.File.Path!);
+					
+					Check(
+						Saved.Frames.Count == 2 && Saved.Frames[1].Reference == 1
+						&& Saved.Frames[0].Voxels.GetSize() == V3(4) && Saved.Frames[0].Voxels[0, 0, 0] == Full
+						&& Saved.Frames[0].Voxels[2, 0, 0] == (Count == 3 ? Partial : default)
+						&& Saved.Frames[1].Voxels.Cast<tColor>().SequenceEqual(Grid.Cast<tColor>()),
+						$"Saving lost animation data after {Id}."
+					);
+					
+					Invoke("edit-undo");
+					
+					Check(
+						State.History.Index == 0 && State.Animation!.Clip.Frames.All(F => F.Voxels.GetLength(0) == 8)
+						&& State.Editor.TargetBlock.Cast<tColor>().SequenceEqual(DownscaleSecond.Cast<tColor>()),
+						$"Undo did not restore the animation after {Id}."
+					);
+				}
+
+				Check(!Native || State.Editor.RenderEnv.Renderer is mGpuResidentRenderer.tRenderer && State.RendererError.Length == 0, "Scaling options caused a GPU fallback.");
 				mVoxelDocuments.Add(State, mVoxelSprite.Create(1), null, new());
 				Draw();
 				Draw();
 				
 				Check(
-					!aContext.State.ElementRectsPrev.ContainsKey(new("model-scale3-smooth")),
-					"Model upscaling leaked into the scene editor."
+					!aContext.State.ElementRectsPrev.ContainsKey(new("model-scale3-smooth"))
+					&& !aContext.State.ElementRectsPrev.ContainsKey(new("model-downscale-expand")),
+					"Model scaling leaked into the scene editor."
 				);
 				
-				mVoxelEditorCommands.Scale3Smooth(State);
+				mVoxelEditorCommands.Upscale(State, tSmoothingMode.Shrink3);
+				mVoxelEditorCommands.Downscale(State, 2, mVoxelDownscale.tMode.Expand);
 				
 				Check(
 					State.History.Changes.Count == 0 && State.Scene != null,

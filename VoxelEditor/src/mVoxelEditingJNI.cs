@@ -7,7 +7,7 @@ using static mV3;
 using static mVoxelEditing;
 using static mVoxelRenderer;
 
-// Portable session state for headless clients. Ordinary .vxx exports use Merge().
+// Portable session state for headless clients. Ordinary .van exports use Merge().
 public static class mVoxelEditingJNI
 {
 	public static tText Serialize(tDocument aDocument)

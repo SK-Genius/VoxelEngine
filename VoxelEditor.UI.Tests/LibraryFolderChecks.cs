@@ -30,10 +30,10 @@ internal static class LibraryFolderChecks
 		{
 			var Data = mVoxelSprite.Create(4);
 			Data[1, 1, 1] = mVoxelRenderer.RGB(4, 2, 1);
-			var Item = Path.Combine(First, "a_Item.vxx");
-			var Other = Path.Combine(Second, "b_Item.vxx");
-			var Part = Path.Combine(Parts, "part_Part.vxx");
-			foreach (var PathName in new[] { Item, Other, Part, Path.Combine(Hidden, "hidden_Item.vxx"), Path.Combine(RealPreviewLibrary, "real_Item.vxx") }) { mVoxelSprite.Save(PathName, Data); }
+			var Item = Path.Combine(First, "a_Item.van");
+			var Other = Path.Combine(Second, "b_Item.van");
+			var Part = Path.Combine(Parts, "part_Part.van");
+			foreach (var PathName in new[] { Item, Other, Part, Path.Combine(Hidden, "hidden_Item.van"), Path.Combine(RealPreviewLibrary, "real_Item.van") }) { mVoxelSprite.Save(PathName, Data); }
 			mVoxelEnvironment.Save(Path.Combine(First, "Scene.venv"), new() { Assets = ["a"], Instances = [new()] });
 			File.WriteAllText(Path.Combine(Preview, "preview.png"), "Preview-only directory");
 			File.WriteAllText(Path.Combine(Images, "image.bmp"), "Image-only directory");

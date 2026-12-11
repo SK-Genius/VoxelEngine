@@ -33,7 +33,7 @@ internal static class InteractionChecks
 				}
 			}
 			
-			mVoxelSprite.Save(Path.Combine(Folder, "bed_Bett.vxx"), Bed);
+			mVoxelSprite.Save(Path.Combine(Folder, "bed_Bett.van"), Bed);
 			var Pillow = mVoxelSprite.Create(32);
 			
 			for (var Z = 0; Z < 5; Z++)
@@ -47,7 +47,7 @@ internal static class InteractionChecks
 				}
 			}
 			
-			mVoxelSprite.Save(Path.Combine(Folder, "pillow_Kissen.vxx"), Pillow);
+			mVoxelSprite.Save(Path.Combine(Folder, "pillow_Kissen.van"), Pillow);
 			var Wall = mVoxelSprite.Create(128);
 			
 			for (var Z = 0; Z < 81; Z++)
@@ -58,7 +58,7 @@ internal static class InteractionChecks
 				}
 			}
 			
-			mVoxelSprite.Save(Path.Combine(Folder, "wall_Wand.vxx"), Wall);
+			mVoxelSprite.Save(Path.Combine(Folder, "wall_Wand.van"), Wall);
 			var Mirror = mVoxelSprite.Create(32);
 			
 			for (var Z = 0; Z < 24; Z++)
@@ -69,7 +69,7 @@ internal static class InteractionChecks
 				}
 			}
 			
-			mVoxelSprite.Save(Path.Combine(Folder, "mirror_Spiegel.vxx"), Mirror);
+			mVoxelSprite.Save(Path.Combine(Folder, "mirror_Spiegel.van"), Mirror);
 
 			File.WriteAllText(
 				Path.Combine(Folder, "Haus_Set.json"),

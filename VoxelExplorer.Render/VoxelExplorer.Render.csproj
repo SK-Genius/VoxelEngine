@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<OutputType>WinExe</OutputType>
+		<ImplicitUsings>enable</ImplicitUsings>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="../VoxelEditor/VoxelEditor.csproj" />
+		<ProjectReference Include="../VoxelRenderer.HotReload/VoxelRenderer.HotReload.csproj" />
+		<Content Include="../VoxelEditor.HotReload/Patterns4_6x9.txt" Link="Patterns4_6x9.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+		<InternalsVisibleTo Include="VoxelExplorer.Tests" />
+	</ItemGroup>
+</Project>

@@ -33,7 +33,7 @@ internal static class DepthOutlineChecks
 			}
 			
 			CustomColors(Source).Smoothing = true;
-			var ItemPath = Path.Combine(Folder, "edge_Item.vxx");
+			var ItemPath = Path.Combine(Folder, "edge_Item.van");
 			mVoxelSprite.Save(ItemPath, Source);
 			
 			foreach (var Native in new[] { false, true })
@@ -69,19 +69,20 @@ internal static class DepthOutlineChecks
 				var BigStep = 0;
 				var SmallStep = 0;
 				var Interior = 0;
+				tV2[] Neighbors = [V2(0, -2), V2(-1, -1), V2(1, -1), V2(-2, 0), V2(2, 0), V2(-1, 1), V2(1, 1), V2(0, 2)];
 				
-				for (var X = 1; X < Canvas.Size.X - 1; X++)
+				for (var X = 2; X < Canvas.Size.X - 2; X++)
 				{
-					for (var Y = 1; Y < Canvas.Size.Y - 1; Y++)
+					for (var Y = 2; Y < Canvas.Size.Y - 2; Y++)
 					{
 						var D = Canvas.Deep[X, Y];
-						var Neighbors = new[] { Canvas.Deep[X - 1, Y], Canvas.Deep[X + 1, Y], Canvas.Deep[X, Y - 1], Canvas.Deep[X, Y + 1] };
-						if (D == tInt16.MaxValue || Neighbors.Contains(tInt16.MaxValue)) { continue; }
+						var NeighborDepths = Neighbors.Select(P => Canvas.Deep[X + P.X, Y + P.Y]).ToArray();
+						if (D == tInt16.MaxValue || NeighborDepths.Contains(tInt16.MaxValue)) { continue; }
 						var I = Y * Canvas.Size.X + X;
 						
-						if (Neighbors.Any(N => N - D > 20)) { Check(Plain[I] != Outlined[I], "A large internal depth jump has no foreground edge."); BigStep++; }
-						else if (Neighbors.Any(N => N - D == 4)) { Check(Plain[I] != Outlined[I], "An axis-aligned one-voxel depth step has no foreground edge."); SmallStep++; }
-						else if (Enumerable.Range(-1, 3).All(DX => Enumerable.Range(-1, 3).All(DY => Canvas.Deep[X + DX, Y + DY] == D))) { Check(Plain[I] == Outlined[I], "Flat interiors acquired outlines."); Interior++; }
+						if (NeighborDepths.Any(N => N - D > 20)) { Check(Plain[I] != Outlined[I], "A large internal depth jump has no foreground edge."); BigStep++; }
+						else if (Neighbors.Any(P => Math.Abs(P.X) == 1 && Canvas.Deep[X + P.X, Y + P.Y] - D == 4)) { Check(Plain[I] != Outlined[I], "A one-voxel depth step at a diagonal sample has no foreground edge."); SmallStep++; }
+						else if (NeighborDepths.All(N => N == D)) { Check(Plain[I] == Outlined[I], "Flat interiors acquired outlines."); Interior++; }
 					}
 				}
 				

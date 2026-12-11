@@ -45,7 +45,7 @@ internal static class BugReportChecks
 			CustomColors(Leaf).First = RGB(4, 2, 1);
 			CustomColors(Leaf).Second = RGB(1, 3, 3);
 			CustomColors(Leaf).Smoothing = true;
-			var LeafPath = Path.Combine(Folder, "part_Leaf.vxx");
+			var LeafPath = Path.Combine(Folder, "part_Leaf.van");
 			mVoxelSprite.Save(LeafPath, Leaf);
 			var Group = new mVoxelEnvironment.tEnvironment { Assets = ["part"], Instances = [new() { Position = [5, 6, 7] }] };
 			mVoxelEnvironment.Save(Path.Combine(Folder, "inner_Group.vgrp"), Group);
@@ -73,7 +73,15 @@ internal static class BugReportChecks
 				State.Editor.RenderEnv.Angle = 3;
 				State.Editor.ViewCenter = V3(2, -3, 4);
 				State.BugReports.ScreenshotForValidation = () => new Bitmap(Screenshot);
-				void Draw() => mVoxelEditorUI.Draw(State, aContext, mUIInput.tSnapshot.Empty);
+
+				void Draw()
+				{
+					var Renderer = State.Editor.RenderEnv.Renderer as mGpuResidentRenderer.tRenderer;
+					State.FrameTimings.Begin(Renderer);
+					mVoxelEditorUI.Draw(State, aContext, mUIInput.tSnapshot.Empty, aCaptureReport: false);
+					State.FrameTimings.End(Renderer, State.Scene?.Center);
+					mVoxelBugReports.AfterFrame(State, aContext);
+				}
 				
 				void Key(SDL.Keycode Value, tBool Repeat = false, tBool Down = true)
 				{
@@ -104,16 +112,28 @@ internal static class BugReportChecks
 					var Model = Docs[1].GetProperty("snapshot").GetString()!;
 					Check(mVoxelSprite.Decode(Capture.Files[Model])[5, 4, 3].Value == RGB(2, 1, 3).Value, "Snapshot reverted an unsaved voxel to its disk value.");
 					var Restored = mVoxelSprite.Decode(Capture.Files[Model]);
-					Check(Model.EndsWith(".vxx") && CustomColors(Restored).First == CustomColors(Leaf).First && CustomColors(Restored).Second == CustomColors(Leaf).Second && CustomColors(Restored).Smoothing, "Snapshot lost its format, material defaults or smoothing.");
-					var Dependency = mVoxelSprite.Decode(Capture.Files["documents/000/part_Leaf.vxx"]);
+					Check(Model.EndsWith(".van") && CustomColors(Restored).First == CustomColors(Leaf).First && CustomColors(Restored).Second == CustomColors(Leaf).Second && CustomColors(Restored).Smoothing, "Snapshot lost its format, material defaults or smoothing.");
+					var Dependency = mVoxelSprite.Decode(Capture.Files["documents/000/part_Leaf.van"]);
 					Check(Dependency[2, 3, 4].Value == 126 && Dependency[3, 3, 4].Value == 127, "Nested voxel snapshots cannot be decoded with the editor loader.");
 					var Scene = Docs[0].GetProperty("snapshot").GetString()!;
 					var SceneData = mVoxelEnvironmentJNI.Parse(System.Text.Encoding.UTF8.GetString(Capture.Files[Scene]), "bugreport snapshot");
 					Check(SceneData.Instances[0].Position[0] == 24 && SceneData.Instances[0].MirrorX, "Unsaved scene/group transform was lost.");
-					Check(Capture.Files.ContainsKey("documents/000/inner_Group.vgrp") && Capture.Files.ContainsKey("documents/000/part_Leaf.vxx"), "Nested source dependencies are missing.");
+					Check(Capture.Files.ContainsKey("documents/000/inner_Group.vgrp") && Capture.Files.ContainsKey("documents/000/part_Leaf.van"), "Nested source dependencies are missing.");
 					Check(Docs[0].GetProperty("scene").GetProperty("baseHeight").GetInt32() == -48 && !Docs[0].GetProperty("scene").GetProperty("showAll").GetBoolean(), "Floor state was lost.");
 					Check(Docs[1].GetProperty("view").GetProperty("dir").GetInt32() == Direction, "Camera direction was lost.");
 					Check(Capture.State.GetProperty("recentInput").GetArrayLength() > 0, "Input trace is missing.");
+					var Timing = Capture.State.GetProperty("renderer").GetProperty("frameTimings");
+					var Frames = Timing.GetProperty("frames");
+					var Latest = Frames[Frames.GetArrayLength() - 1];
+					var Cpu = Latest.GetProperty("cpuMilliseconds");
+
+					Check(
+						Frames.GetArrayLength() >= 3 && Latest.GetProperty("totalMs").GetDouble() > 0
+						&& Cpu[(tInt32)mVoxelFrameTimings.tPhase.Render].GetDouble() > 0
+						&& Cpu[(tInt32)mVoxelFrameTimings.tPhase.SdlDrawAndPresent].GetDouble() > 0,
+						"F12 omitted completed frame, renderer or presentation timing."
+					);
+
 					using var Form = new mVoxelBugReportForm(Capture, Path.Combine(Folder, Native ? "gpu" : "software"));
 					Form.CreateControl();
 					Form.PerformLayout();
@@ -191,7 +211,7 @@ internal static class BugReportChecks
 					Check(File.Exists(Path.Combine(Saved, "state.jni")) && File.Exists(Path.Combine(Saved, Scene.Replace('/', Path.DirectorySeparatorChar))), "State/snapshot files were not written.");
 					Check(!Directory.EnumerateFiles(Saved, "*.json", SearchOption.AllDirectories).Any(), "New bugreports must use JNI, including captured catalog metadata.");
 					Check(mVoxelSprite.Load(Path.Combine(Saved, Model.Replace('/', Path.DirectorySeparatorChar)))[5, 4, 3] == RGB(2, 1, 3), "Saved model snapshot cannot be reopened.");
-					Check(mVoxelSprite.Load(Path.Combine(Saved, "documents/000/part_Leaf.vxx"))[2, 3, 4].Value == 126, "Saved group dependency cannot be reopened.");
+					Check(mVoxelSprite.Load(Path.Combine(Saved, "documents/000/part_Leaf.van"))[2, 3, 4].Value == 126, "Saved group dependency cannot be reopened.");
 					var Second = mVoxelBugReports.Save(Capture, ModelImage, "Zweiter Report", Path.GetDirectoryName(Saved)!);
 					Check(Second != Saved && File.ReadAllText(Path.Combine(Saved, "report.md")).Contains("vollständiges"), "Timestamp collision overwrote a previous report.");
 					using var Failed = new mVoxelBugReportForm(Capture, LeafPath);

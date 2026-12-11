@@ -35,7 +35,7 @@ internal static class OutlineProfileChecks
 				}
 			}
 			
-			var ItemPath = Path.Combine(Folder, "edge_Item.vxx");
+			var ItemPath = Path.Combine(Folder, "edge_Item.van");
 			mVoxelSprite.Save(ItemPath, Voxels);
 			var GroupPath = Path.Combine(Folder, "group_Assembly.vgrp");
 			var ScenePath = Path.Combine(Folder, "scene_Environment.venv");

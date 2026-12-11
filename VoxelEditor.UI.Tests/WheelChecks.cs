@@ -32,7 +32,7 @@ internal static class WheelChecks
 				}
 			}
 			
-			mVoxelSprite.Save(Path.Combine(Folder, "cube_Wheel.vxx"), Source);
+			mVoxelSprite.Save(Path.Combine(Folder, "cube_Wheel.van"), Source);
 
 			foreach (var Native in new[] { false, true })
 			{
@@ -268,7 +268,7 @@ internal static class WheelChecks
 					State.Events.Enqueue(EndPan);
 					Draw();
 					Button(false, MidPan);
-					Check(Scene.Center == PanCenter && mVoxelZoomUI.Capture(State) == PanZoom && State.History.Index == Steps && Scene.Selected == -1, "Ending scene navigation must preserve history and Escape must deselect.");
+					Check(Scene.Center == PanCenter && mVoxelZoomUI.Capture(State) == PanZoom && State.History.Index == Steps && Scene.Selected == 0, "Canceling scene navigation must preserve history and selection.");
 					
 					mVoxelMouseTools.Select(State, mVoxelMouseTools.tMode.Move);
 					mVoxelSceneEditor.Select(State, 1);
@@ -316,13 +316,12 @@ internal static class WheelChecks
 					Button(false, P);
 					
 					Check(
-						Scene.Data.Instances[0].Position.SequenceEqual(new[] { 0, 0, Substep })
-						&& State.History.Index == Steps + 1 && Scene.Selected == -1 && Scene.Selection.Count == 0
+						Scene.Data.Instances[0].Position.SequenceEqual(new[] { 0, 0, 0 })
+						&& State.History.Index == Steps && Scene.Selected == 0 && Scene.Selection.Contains(0)
 						&& State.History.Pending == null,
-						"Escape must finish a wheel height edit, deselect and consume its mouse release."
+						"Escape must restore a wheel height edit, keep the selection and consume its mouse release."
 					);
-
-					mVoxelHistory.Step(State);
+					
 					mVoxelMouseTools.Select(State, mVoxelMouseTools.tMode.Place);
 					Scene.Z = "5";
 					Revision = State.Editor.Revision;

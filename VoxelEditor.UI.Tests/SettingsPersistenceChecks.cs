@@ -5,6 +5,7 @@ using ImGUI;
 using ImGUI.SDL3;
 using SDL3;
 using static mV2;
+using static mV3;
 using static mVoxelDisplaySettings;
 using static mVoxelEditorWin;
 using static mVoxelRenderer;
@@ -36,20 +37,25 @@ internal static class SettingsPersistenceChecks
 				InitializeRenderer(State, Native ? [] : ["--renderer=software"]);
 				mVoxelWorkspace.Defaults(State);
 				
-				void Draw() => mVoxelEditorUI.Draw(State, aContext, mUIInput.tSnapshot.Empty);
-				void Invoke(tText Id) { aContext.QueueUIAutomationRequest(new(new(Id), mUIAutomationShared.tAction.Invoke, null)); Draw(); Draw(); }
+				void Draw(tWindowState? Window = null) => mVoxelEditorUI.Draw(Window ?? State, aContext, mUIInput.tSnapshot.Empty);
+				void Invoke(tText Id, tWindowState? Window = null) { aContext.QueueUIAutomationRequest(new(new(Id), mUIAutomationShared.tAction.Invoke, null)); Draw(Window); Draw(Window); }
 				void Set(tText Id, tText Text) { aContext.QueueUIAutomationRequest(new(new(Id), mUIAutomationShared.tAction.SetValue, Text)); Draw(); Draw(); }
 				Draw();
 				Check(File.Exists(SettingsPath) && State.Settings.Edge == 32 && State.SettingsFile.Error.Length == 0, "First launch must create default settings in the application folder.");
 				Invoke("tab-settings");
+				mPixelUpscale.tFilter Filter(tKind Kind) => Kind == tKind.VoxelSpace ? mPixelUpscale.tFilter.Bicubic : (mPixelUpscale.tFilter)(tInt32)Kind;
 				
 				foreach (var Kind in Enum.GetValues<tKind>())
 				{
 					Invoke("settings-profile-" + Kind);
 					Invoke("settings-depth-outlines");
-					Invoke("settings-shadow-" + (Kind == tKind.Scene ? tShadowMode.Hard : tShadowMode.Soft));
-					Invoke("settings-zoom");
-					Invoke("settings-pattern-Patterns" + ((tInt32)Kind + 1) + "_" + new[] { "2x5", "3x7", "4x7", "6x9" }[(tInt32)Kind] + ".txt");
+					Invoke("settings-smoothing");
+					if (Kind is not (tKind.Voxel or tKind.VoxelSpace)) { Invoke("settings-point-lights"); }
+					Invoke("settings-shadow-" + (Kind is tKind.Scene or tKind.VoxelSpace ? tShadowMode.Hard : tShadowMode.Soft));
+					Invoke("settings-pixel-filter-" + Filter(Kind));
+					if (Kind != tKind.VoxelSpace) { Invoke("settings-zoom"); }
+					var Pattern = new[] { "1_2x5", "2_3x7", "3_4x7", "4_6x9", "4_6x9" }[(tInt32)Kind];
+					Invoke("settings-pattern-Patterns" + Pattern + ".txt");
 					Check(mJNI.ParseTree(mJNI.ToLines(File.ReadAllText(SettingsPath)), SettingsPath).ContainsKey(Kind.ToString()), "A display profile was not saved immediately: " + Kind);
 				}
 				
@@ -57,6 +63,26 @@ internal static class SettingsPersistenceChecks
 				Invoke("settings-folder-apply");
 				Set("settings-edge", "128");
 				Invoke("settings-edge-apply");
+				Invoke("lighting-ambient");
+				Set("lighting-hex", "#183860");
+				mVoxelEditorUI.Draw(State, aContext, mUIInput.tSnapshot.Empty with { KeysPressed = [SDL.Keycode.Return] });
+				Invoke("lighting-directional");
+				Set("lighting-hex", "#FF8030");
+				Invoke("lighting-apply");
+				var LightColors = new tLightColors(V3(24, 56, 96), V3(255, 128, 48));
+				Check(State.Settings.LightColors == LightColors, "The lighting controls did not apply independent RGB colors.");
+				Set("lighting-hex", "wrong");
+				Invoke("lighting-apply");
+				Check(State.Settings.LightPicker.Invalid && State.Settings.LightColors == LightColors, "Invalid color input replaced the directional light.");
+				Invoke("lighting-directional");
+				Invoke("viewport-background");
+				Set("viewport-hex", "#203040");
+				Invoke("viewport-apply");
+				Invoke("viewport-grid");
+				Set("viewport-hex", "#8090A0");
+				Invoke("viewport-apply");
+				Check(State.Settings.BackgroundColor == V3(32, 48, 64) && State.Settings.GridColor == V3(128, 144, 160), "Viewport color controls did not apply independent colors.");
+				Invoke("viewport-grid");
 				var Expected = File.ReadAllText(SettingsPath);
 				var Fields = mJNI.ParseTree(mJNI.ToLines(Expected), SettingsPath);
 				Check(mJNI.ToText(Fields["renderer"].Lines) == (Native ? "GPU" : "Software") && mJNI.ToText(Fields["itemEdge"].Lines) == "128" && mJNI.ToText(Fields["assetFolder"].Lines) == Assets, "Renderer, edge or Unicode asset folder was not saved as JNI.");
@@ -77,14 +103,71 @@ internal static class SettingsPersistenceChecks
 				InitializeRenderer(Restart, []);
 				mVoxelWorkspace.Defaults(Restart);
 				Check(Restart.SettingsFile.Error.Length == 0 && mVoxelSettings.Format(Restart.Settings, AppFolder) == Expected, "Restart lost settings or changed their values.");
+				Check(Restart.Settings.BackgroundColor == V3(32, 48, 64) && Restart.Settings.GridColor == V3(128, 144, 160), "Restart lost viewport colors.");
+				Check(Restart.Settings.LightColors == LightColors, "Restart lost the lighting colors.");
 				Check(Enum.GetValues<tKind>().All(Kind => Restart.Settings.Profile(Kind).DepthOutlines == (Kind != tKind.Voxel)), "Restart lost an independent outline preference.");
+				Check(Enum.GetValues<tKind>().All(Kind => Restart.Settings.Profile(Kind).Smoothing == (Kind == tKind.Voxel) && Restart.Settings.Profile(Kind).PointLights == (Kind is tKind.Voxel or tKind.VoxelSpace)), "Restart lost smoothing or point light preferences.");
+				Check(Enum.GetValues<tKind>().All(Kind => Restart.Settings.Profile(Kind).PixelFilter == Filter(Kind)), "Restart lost the per-profile pixel filter.");
 				Check((Restart.Editor.RenderEnv.Renderer is mGpuResidentRenderer.tRenderer) == Native, "Restart ignored the saved renderer.");
 				Check(Restart.File.AssetsDirectory == Assets && Restart.Settings.FolderText == Assets && Restart.Settings.EdgeText == "128", "Restart restored drafts instead of applied defaults.");
 				Check(Restart.Editor.ZoomMode == mVoxelZoom.tZoomMode.Voxel && Restart.Editor.Shadow.Mode == tShadowMode.Soft && Restart.Editor.RenderEnv.PatternFileWatcher.File.Name == "Patterns1_2x5.txt", "The first voxel tab ignored the restored profile.");
 				mVoxelDocuments.Add(Restart, mVoxelSprite.Create(1), null, new() { NeedsFit = false });
 				mVoxelEditorUI.Draw(Restart, aContext, mUIInput.tSnapshot.Empty);
 				Check(Restart.Scene!.ShadowMode == tShadowMode.Hard && Restart.Editor.ZoomMode == mVoxelZoom.tZoomMode.Voxel && Restart.Editor.RenderEnv.PatternFileWatcher.File.Name == "Patterns2_3x7.txt", "A new scene ignored its restored profile.");
-				Check(Restart.History.Index == 0 && Restart.Editor.Revision == 0 && State.History.Index == 0, "Settings persistence changed document history.");
+				Check(aContext.State.ElementRectsPrev.ContainsKey(new("panel-Display")) && !aContext.State.ElementRectsPrev.ContainsKey(new("display-zoom")), "The item display settings must start collapsed.");
+				mVoxelDocuments.Add(Restart, mVoxelSprite.Create(1), null, new() { NeedsFit = false });
+				Invoke("panel-Display", Restart);
+				Check(!aContext.State.ElementRectsPrev.ContainsKey(new("display-quad-view")), "The scene fold offered the voxel-only view setting.");
+				Invoke("display-zoom", Restart);
+				Invoke("display-shadow-Off", Restart);
+				Invoke("display-depth-outlines", Restart);
+				Invoke("display-pattern-Patterns3_4x7.txt", Restart);
+
+				Check(
+					Restart.Documents.All(
+						Doc => Doc.Scene!.ShadowMode == tShadowMode.Off
+						&& Doc.Editor.ZoomMode == mVoxelZoom.tZoomMode.Pixel
+						&& Doc.Editor.RenderEnv.PatternFileWatcher.File.Name == "Patterns3_4x7.txt"
+					),
+					"The scene fold failed to update all open scene tabs."
+				);
+
+				Check(Restart.Settings.DisplayContext == tKind.VoxelSpace && !Restart.Settings.Scene.DepthOutlines && Restart.Settings.Preview.DepthOutlines, "The scene fold used the area selected in Settings.");
+				mVoxelDocuments.Add(Restart, mVoxelSprite.Create(1), null);
+				Draw(Restart);
+				Invoke("panel-Display", Restart);
+				Check(Restart.Editor.ZoomMode == mVoxelZoom.tZoomMode.Voxel && Restart.Editor.RenderEnv.PatternFileWatcher.File.Name == "Patterns1_2x5.txt", "The scene fold changed the voxel profile.");
+				Invoke("display-profile-space", Restart);
+				Invoke("display-pixel-filter-Hq3x", Restart);
+				Check(Restart.Settings.Voxel.PixelFilter == mPixelUpscale.tFilter.Block && Restart.Settings.VoxelSpace.PixelFilter == mPixelUpscale.tFilter.Hq3x, "The voxel fold must edit the selected view.");
+				Invoke("display-profile-editing", Restart);
+				Invoke("display-quad-view", Restart);
+				Check(mVoxelQuadView.Enabled(Restart) && Restart.QuadView.Initialized, "The voxel fold did not switch to four views.");
+				mVoxelLayers.State(Restart).Enabled = true;
+				mVoxelZoomUI.SetSceneScale(Restart, 3);
+				Draw(Restart);
+				var Editing = mVoxelZoomUI.Capture(Restart);
+				var Panes = mVoxelQuadView.CaptureViewSettings(Restart)!;
+				var Space = new SDL.Event { Type = (tNat32)SDL.EventType.KeyDown };
+				Space.Key.Key = SDL.Keycode.Space;
+				Restart.Events.Enqueue(Space);
+				Draw(Restart);
+				Check(Restart.HeldScaling.HasValue, "Space keydown did not enter preview.");
+				Check(Restart.Editor.ZoomMode == mVoxelZoom.tZoomMode.Pixel, "The Space preview did not use pixel zoom.");
+				Check(Restart.Editor.RenderEnv.PatternFileWatcher.File.Name == "Patterns4_6x9.txt", "The Space preview did not use its own pattern.");
+				Check(Restart.Editor.Shadow.Mode == tShadowMode.Hard, "The Space preview did not use hard shadows.");
+				Check(!Restart.Editor.ShowSmoothing, "The Space preview ignored its smoothing preference.");
+				Check(Restart.Editor.RenderEnv.DepthOutlineThreshold > 0, "The Space preview ignored its outline preference.");
+				Check(Restart.FilteredViews[Restart.QuadView.Active].Active && Restart.QuadView.Panes.All(P => P.ZoomMode == mVoxelZoom.tZoomMode.Pixel), "The held pixel filter or zoom mode did not reach the four-view editor.");
+				Space.Type = (tNat32)SDL.EventType.KeyUp;
+				Restart.Events.Enqueue(Space);
+				Draw(Restart);
+				Check(!Restart.HeldScaling.HasValue && Editing == mVoxelZoomUI.Capture(Restart) && Panes.SequenceEqual(mVoxelQuadView.CaptureViewSettings(Restart)!) && Restart.Editor.RenderEnv.PatternFileWatcher.File.Name == "Patterns1_2x5.txt" && Restart.Editor.Shadow.Mode == tShadowMode.Soft && Restart.Editor.ShowSmoothing && Restart.Editor.RenderEnv.DepthOutlineThreshold == 0, "Releasing Space did not restore the editing profile and pane scales.");
+				Invoke("display-quad-view", Restart);
+				Invoke("panel-Properties", Restart);
+				Check(!aContext.State.ElementRectsPrev.ContainsKey(new("display-quad-view")), "Display controls remained visible after switching panels.");
+				Check(File.ReadAllText(SettingsPath) == mVoxelSettings.Format(Restart.Settings, AppFolder), "Item display changes were not persisted as global settings.");
+				Check(Restart.Documents.All(Doc => Doc.History.Index == 0 && Doc.Editor.Revision == 0) && State.History.Index == 0, "Display settings changed document history.");
 				mVoxelWorkspace.Show(Restart, mVoxelWorkspace.tTab.Library);
 				Check(Restart.Library.Root == Assets && Restart.Library.Edge == "128", "New item defaults were not restored to the library.");
 				Check(!UseGpu([], false) && UseGpu(["--renderer=gpu"], false) && !UseGpu(["--renderer=software"], true), "Explicit renderer arguments must override saved preferences.");
@@ -115,6 +198,9 @@ internal static class SettingsPersistenceChecks
 			{
 				mVoxelSettings.Load(State, BrokenPath);
 				Check(State.SettingsFile.Error.Length == 0 && State.Settings.Edge == 8 && !State.Settings.UseGpu && State.Settings.Scene.ShadowMode == tShadowMode.Soft, "Partial settings must use defaults for missing fields and tolerate unknown fields.");
+				Check(State.Settings.LightColors == tLightColors.Default, "Legacy settings changed the default lighting.");
+				Check(Enum.GetValues<tKind>().All(Kind => State.Settings.Profile(Kind).Smoothing == (Kind != tKind.Voxel) && State.Settings.Profile(Kind).PointLights), "Legacy settings changed the original smoothing defaults.");
+				Check(Enum.GetValues<tKind>().All(Kind => State.Settings.Profile(Kind).PixelFilter == mPixelUpscale.tFilter.Block), "Legacy settings changed the default pixel filter.");
 			}
 			
 			foreach (var Legacy in new[] { false, true })

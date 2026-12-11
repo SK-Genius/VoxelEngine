@@ -287,7 +287,9 @@ internal static partial class mVoxelThumbnails
 
 				try
 				{
-					PreviewEnv._DrawTo(Canvas, NoShadow, CreateBlock(Voxels), V3());
+					var Block = CreateBlock(Voxels);
+					Block.Smoothing &= PreviewEnv.SmoothingEnabled;
+					PreviewEnv._DrawTo(Canvas, NoShadow, Block, V3());
 				}
 				finally
 				{
@@ -330,24 +332,7 @@ internal static partial class mVoxelThumbnails
 
 				if (!Empty)
 				{
-					var Width = Right - Left + 1;
-					var Height = Bottom - Top + 1;
-					var Scale = MathF.Min((cSize - 16f) / Width, (cSize - 16f) / Height);
-					var DrawWidth = Math.Max(1, (tInt32)(Width * Scale));
-					var DrawHeight = Math.Max(1, (tInt32)(Height * Scale));
-					var OffsetX = (cSize - DrawWidth) / 2;
-					var OffsetY = (cSize - DrawHeight) / 2;
-
-					for (var Y = 0; Y < DrawHeight; Y += 1)
-					{
-						for (var X = 0; X < DrawWidth; X += 1)
-						{
-							// Renderer coordinates grow toward +Z; screen coordinates grow downward.
-							Pixels[(Y + OffsetY) * cSize + X + OffsetX] = Source[
-								(Bottom - Y * Height / DrawHeight) * Canvas.Size.X + Left + X * Width / DrawWidth
-							];
-						}
-					}
+					this.FitPixels(Source, Canvas.Size, V2(Left, Top), V2(Right, Bottom), Pixels);
 				}
 			}
 
@@ -390,11 +375,11 @@ internal static partial class mVoxelThumbnails
 			this.Environment = Env;
 			var FrameSize = GetSpriteSize(Size, Env.Camera.M);
 			Native.Begin(Env.Camera, Env.LightDirection, FrameSize, V2(), V2());
-			Native.Queue(Asset, 0, -(Asset.Min + Size / 2), 0);
+			Native.Queue(Asset, 0, -(Asset.Min + Size / 2), 0, aSmoothing: Env.SmoothingEnabled);
 			Native.Render(0, tDebugRenderMode.None, false, V3(), 0, false, aBackground: cBackground);
 			var Texture = this.NewTexture(aRenderer);
 			var Handle = this.TextureHandle(Texture);
-			Native.CopyPreview(Handle, V2(cSize), cBackground);
+			Native.CopyPreview(Handle, V2(cSize), cBackground, aFilter: PixelFilter);
 			
 			return new()
 			{
@@ -483,7 +468,7 @@ internal static partial class mVoxelThumbnails
 					Selected = true;
 				}
 				
-				aP.AddText(TextStyle.Ellipsize(aDetail, aWidth - 8));
+				if (aDetail.Length > 0) { aP.AddText(TextStyle.Ellipsize(aDetail, aWidth - 8)); }
 			}
 		);
 

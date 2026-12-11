@@ -12,9 +12,12 @@ internal static class mVoxelHistory
 		tInt32 Selected,
 		tInt64 Revision,
 		tInt32[] Selection,
-		mVoxelEditing.tSnapshot? VoxelSelection = null
+		mVoxelEditing.tSnapshot? VoxelSelection = null,
+		mVoxelAnimationEditor.tSnapshot? Animation = null,
+		mVoxelMeshImport.tSession? MeshImport = null
 	)
 	{
+		internal IEnumerable<mVoxelOctree.tTree> Trees => (VoxelSelection is { } V ? new[] { V.Original, V.Selected } : Array.Empty<mVoxelOctree.tTree>()).Concat(Animation?.Frames ?? []);
 		internal tInt64 Bytes =>
 		Voxels != null
 		? 0
@@ -30,7 +33,7 @@ internal static class mVoxelHistory
 		internal tInt64 NextRevision;
 		internal tSnapshot? Pending;
 		internal tSnapshot? Current;
-		internal tInt64 Bytes => mVoxelOctree.tTree.SharedBytes(Changes.SelectMany(C => new[] { C.Before, C.After }).Append(Pending).Append(Current).Where(S => S != null).SelectMany(S => S!.VoxelSelection is { } V ? new[] { V.Original, V.Selected } : Array.Empty<mVoxelOctree.tTree>())) + Changes.Sum(C => C.Before.Bytes + C.After.Bytes);
+		internal tInt64 Bytes => mVoxelOctree.tTree.SharedBytes(Changes.SelectMany(C => new[] { C.Before, C.After }).Append(Pending).Append(Current).Where(S => S != null).SelectMany(S => S!.Trees)) + Changes.Sum(C => C.Before.Bytes + C.After.Bytes);
 		internal tBool CanUndo => Index > 0 || Pending != null;
 		internal tBool CanRedo => Index < Changes.Count;
 	}
@@ -45,10 +48,12 @@ internal static class mVoxelHistory
 		GridStep = aScene.GridStep,
 		RoomHeight = aScene.RoomHeight,
 		StoreyHeight = aScene.StoreyHeight,
+		Lighting = aScene.Lighting,
 	};
 
 	private static tSnapshot Capture(tWindowState aState, tSnapshot? aPrevious = null)
 	{
+		var Animation = mVoxelAnimationEditor.Capture(aState, aPrevious?.Animation);
 		var VoxelSelection = aState.Scene == null ? mVoxelSelection.Model(aState).Capture(aPrevious?.VoxelSelection) : null;
 		
 		return new(
@@ -57,12 +62,16 @@ internal static class mVoxelHistory
 			aState.Scene?.Selected ?? -1,
 			aState.Editor.Revision,
 			aState.Scene == null ? [] : mVoxelSceneEditor.SelectedIndices(aState.Scene),
-			VoxelSelection
+			VoxelSelection,
+			Animation,
+			aState.MeshImport?.Copy()
 		);
 	}
 
 	private static tBool Equal(tSnapshot aBefore, tSnapshot aAfter)
 	{
+		if (!mVoxelAnimationEditor.Same(aBefore.Animation, aAfter.Animation)) { return false; }
+		
 		if (aBefore.VoxelSelection is { } BeforeSelection)
 		{
 			return aAfter.VoxelSelection is { } AfterSelection && BeforeSelection.Original.Same(AfterSelection.Original) && BeforeSelection.Selected.Same(AfterSelection.Selected);
@@ -72,6 +81,7 @@ internal static class mVoxelHistory
 		var After = aAfter.Scene!;
 		
 		return Before.Assets.SequenceEqual(After.Assets)
+		&& Before.Lighting == After.Lighting
 		&& Before.Instances.Count == After.Instances.Count
 		&& Before
 		.Instances.Zip(After.Instances)
@@ -79,6 +89,7 @@ internal static class mVoxelHistory
 			a =>
 			a.First.AssetIndex == a.Second.AssetIndex
 			&& a.First.Rotation == a.Second.Rotation
+			&& a.First.Frame == a.Second.Frame
 			&& a.First.Tilt == a.Second.Tilt
 			&& a.First.Yaw == a.Second.Yaw
 			&& a.First.MirrorX == a.Second.MirrorX
@@ -95,6 +106,8 @@ internal static class mVoxelHistory
 	// transaction each; failed and unchanged actions leave the redo branch intact.
 	internal static tBool Begin(tWindowState aState)
 	{
+		if (aState.Animation is { } Animation) { Animation.Playing = false; }
+		
 		if (aState.History.Pending != null)
 		{
 			return false;
@@ -145,6 +158,7 @@ internal static class mVoxelHistory
 
 	internal static void Step(tWindowState aState, tBool aRedo = false)
 	{
+		if (aState.Procedural.Draft != null) { mVoxelPointer.Cancel(aState); mVoxelProcedural.Cancel(aState); return; }
 		mVoxelEditorFiles.CancelInteraction(aState, false);
 		var History = aState.History;
 		
@@ -154,6 +168,8 @@ internal static class mVoxelHistory
 		}
 		
 		var Snapshot = aRedo ? History.Changes[History.Index++].After : History.Changes[--History.Index].Before;
+		mVoxelAnimationEditor.Restore(aState, Snapshot.Animation);
+		aState.MeshImport = Snapshot.MeshImport?.Copy();
 
 		if (Snapshot.VoxelSelection is { } Selection)
 		{
@@ -169,6 +185,13 @@ internal static class mVoxelHistory
 		{
 			var Scene = aState.Scene!;
 			Scene.Data = Copy(Snapshot.Scene!);
+			
+			if (Scene.Data.Lighting is { } Lighting)
+			{
+				RestoreLightDirection(aState, Lighting.Direction);
+				Scene.LightPicker.Field = mVoxelLightingUI.tField.None;
+			}
+			
 			Scene.Selected = -1;
 			Scene.PlaceMode = false;
 			mVoxelSceneEditor.Reload(aState);

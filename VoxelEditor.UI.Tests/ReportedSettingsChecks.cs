@@ -26,7 +26,7 @@ internal static class ReportedSettingsChecks
 		{
 			var Voxels = mVoxelSprite.Create(16);
 			for (var Z = 1; Z < 7; Z++) { for (var Y = 1; Y < 8; Y++) { for (var X = 1; X < 8; X++) { if (Z < 3 || X < 3 || Z == 6) { Voxels[X,Y,Z] = RGB(4,2,1); } } } }
-			var ItemPath = Path.Combine(Folder,"cube_Item.vxx");
+			var ItemPath = Path.Combine(Folder,"cube_Item.van");
 			mVoxelSprite.Save(ItemPath,Voxels);
 			var GroupPath = Path.Combine(Folder,"assembly_Group.vgrp");
 			mVoxelEnvironment.Save(GroupPath,new() { Assets = ["cube"], Instances = [new(),new() { Position = [12,0,0],Rotation = 1 }] });

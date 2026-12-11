@@ -5,130 +5,78 @@ using static mVoxelEditorWin;
 
 internal static class mVoxelSidebar
 {
-	internal static void Draw(
-		mRef.tRef<tUIPanel> aRoot,
-		tWindowState aState,
-		mUIContext.tUIContext aContext,
-		mUIInput.tSnapshot aInput
-	)
+	internal static void Draw(mRef.tRef<tUIPanel> Root, tWindowState S)
 	{
-		var Root = aRoot.RequireOpenPanel();
-		var Height = Root.Draw.Size.Y - cTabHeight - mVoxelTools.Height(aState) - mVoxelChrome.StatusHeight;
-		var Top = 0;
+		var Width = mVoxelEditorLayout.Left(S);
+		var Height = Math.Max(1, S.Layout.Size.Y - cTabHeight - mVoxelChrome.StatusHeight);
 		
-		using var Panel = new mRef.tRef<tUIPanel>(
-			Root with
+		mVoxelEditorLayout.Pane(
+			Root,
+			S,
+			"editor",
+			0,
+			cTabHeight,
+			Width,
+			Height,
+			P =>
 			{
-				Draw = new((0, cTabHeight), (cSidebarWidth, Height), new("editor"), [new mUICommands.tFillRect(default, (cSidebarWidth, Height), new(24, 30, 37)), new mUICommands.tFillRect((cSidebarWidth - 1, 0), (1, Height), new(48, 60, 72))]),
-				Input = aState.File.Dialog == mVoxelEditorFiles.tDialog.None ? aInput : mUIInput.tSnapshot.Empty,
-				AutomationRequests =
-				aState.File.Dialog == mVoxelEditorFiles.tDialog.None ? Root.AutomationRequests : [],
-				IsRoot = false,
-				Size = default,
-			}
-		);
-
-		if (aState.Scene == null && !mVoxelSelection.HasSelection(aState) && !mVoxelSelection.IsSelecting(aState))
-		{
-			using var Preview = new mRef.tRef<tUIPanel>(
-				Panel.RequireOpenPanel() with
+				if (S.Layout.Compact)
 				{
-					Draw = new((12, 12), (280, 280), null, []),
-					Size = default,
-				}
-			);
-			
-			Preview.AddListV(
-				a => a with { MinSpacing = 8 },
-				aP =>
-				{
-					mVoxelThumbnails.Draw(
-						aP,
-						aState.Previews.GetCurrent(aContext.Renderer, aState.Editor.TargetBlock, aState.Editor.Revision),
-						"sprite-preview",
-						"Preview of the current voxel model",
-						280,
-						280
+					mVoxelScrollUI.Pane(
+						P,
+						"sidebar-general",
+						Width,
+						Height,
+						ref S.SidebarScroll,
+						out S.SidebarScrollMax,
+						Body =>
+						Body.AddListV(A => A with { Padding = tUIPadding.All(6), MinSpacing = 8 }, Body => { mVoxelLayers.DrawMode(Body, S); mVoxelTools.DrawPalette(Body, S); })
 					);
 					
-					var Tags = mVoxelMetadata.Identity(aState.File.Path is { } Path ? mVoxelLibrary.Info(Path) : null);
-					mVoxelMetadata.Draw(aP, "asset-metadata", Tags, 280, mVoxelMetadata.Height(Tags, 280, aP.RequireOpenPanel()), aState.PreviewTags);
+					return;
 				}
-			);
-
-			var PreviewPanel = Preview.RequireOpenPanel();
-			Top = (tInt32)MathF.Ceiling(PreviewPanel.Size.Y + 24);
-			
-			Panel.Set(
-				mUI.AddElementDraw(
-					Panel.RequireOpenPanel() with
+				
+				P.AddListV(
+					A => A with { Padding = tUIPadding.All(6), MinSpacing = 8 },
+					Body =>
 					{
-						State = PreviewPanel.State,
-						AutomationRequests = PreviewPanel.AutomationRequests,
-						FocusOrderCurrent = PreviewPanel.FocusOrderCurrent,
-					},
-					PreviewPanel.Draw with { Size = (280, PreviewPanel.Size.Y) }
-				)
-			);
-		}
-
-		var Parent = Panel.RequireOpenPanel();
-		
-		using var General = new mRef.tRef<tUIPanel>(
-			Parent with
-			{
-				Draw = new((0, Top), (cSidebarWidth, Height - Top), null, []),
-				Size = default,
+						mVoxelLayers.DrawMode(Body, S);
+						mVoxelTools.DrawPalette(Body, S);
+						
+						Body.AddListH(
+							A => A with { MinSpacing = 4 },
+							Row =>
+							{
+								if (mVoxelChrome.Button(Row, S, "mouse-fit", mVoxelIcons.tIcon.Fit, "Fit view", "Fit the model or selection | F")) { mVoxelNavigation.Frame(S); }
+								if (mVoxelEditorCommands.IsVoxelItem(S) && mVoxelChrome.Button(Row, S, "voxel-quad-view", mVoxelIcons.tIcon.QuadView, "Toggle 1 / 4 views", "Toggle 1 / 4 views | Ctrl+Alt+Q", S.Settings.QuadView)) { mVoxelQuadView.Toggle(S); }
+							}
+						);
+					}
+				);
+				
+				var Top = MathF.Ceiling(P.RequireOpenPanel().Size.Y);
+				
+				mVoxelEditorLayout.Pane(
+					P,
+					S,
+					"tool-parameters",
+					0,
+					Top,
+					Width,
+					Math.Max(1, Height - Top),
+					Parameters =>
+					mVoxelScrollUI.Pane(
+						Parameters,
+						"sidebar-general",
+						Width,
+						Math.Max(1, Height - Top),
+						ref S.SidebarScroll,
+						out S.SidebarScrollMax,
+						Body =>
+						Body.AddListV(A => A with { Padding = tUIPadding.All(12), MinSpacing = 8 }, Body => mVoxelTools.DrawParameters(Body, S))
+					)
+				);
 			}
-		);
-		
-		mVoxelScrollUI.Pane(
-			General,
-			"sidebar-general",
-			cSidebarWidth,
-			Height - Top,
-			ref aState.SidebarScroll,
-			out aState.SidebarScrollMax,
-			aP =>
-			aP.With<mUIButton.tStyle>(
-				a => a with { PaddingX = 8, PaddingY = 5 },
-				aP =>
-				aP.AddListV(
-					a => a with { Padding = tUIPadding.All(12), MinSpacing = 8 },
-					aP => mVoxelEditorUI.DrawSidebar(aP, aState, aContext)
-				)
-			)
-		);
-		
-		var Done = General.RequireOpenPanel();
-		
-		Panel.Set(
-			mUI.AddElementDraw(
-				Parent with
-				{
-					State = Done.State,
-					AutomationRequests = Done.AutomationRequests,
-					FocusOrderCurrent = Done.FocusOrderCurrent,
-				},
-				Done.Draw
-			)
-		);
-		
-		Done = Panel.RequireOpenPanel();
-		
-		aRoot.Set(
-			mUI.AddElementDraw(
-				Root with
-				{
-					State = Done.State,
-					AutomationRequests =
-					aState.File.Dialog == mVoxelEditorFiles.tDialog.None
-					? Done.AutomationRequests
-					: Root.AutomationRequests,
-					FocusOrderCurrent = Done.FocusOrderCurrent,
-				},
-				Done.Draw
-			)
 		);
 	}
 }

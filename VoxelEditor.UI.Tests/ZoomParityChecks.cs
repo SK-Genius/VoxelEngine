@@ -29,7 +29,7 @@ internal static class ZoomParityChecks
 				}
 			}
 			
-			mVoxelSprite.Save(Path.Combine(Folder, "scale_Fixture.vxx"), Source);
+			mVoxelSprite.Save(Path.Combine(Folder, "scale_Fixture.van"), Source);
 			
 			foreach (var Native in new[] { false, true })
 			{

@@ -12,7 +12,7 @@ internal static class mVoxelAxisGrid
 {
 	internal static ImmutableArray<mUICommands.tDraw> Overlay(tInt32 aView, tCamera aCamera, tV2 aCanvas, tReal32 aZoom, tV2 aSize, tV3 aCenter, tInt32 aEdge, mVoxelMetrics.tMetrics aMetrics)
 	=> Overlay(aView, aCamera, aCanvas, aZoom, aSize, aCenter, V3(aEdge), aMetrics);
-	internal static ImmutableArray<mUICommands.tDraw> Overlay(tInt32 aView, tCamera aCamera, tV2 aCanvas, tReal32 aZoom, tV2 aSize, tV3 aCenter, tV3 aDimensions, mVoxelMetrics.tMetrics aMetrics)
+	internal static ImmutableArray<mUICommands.tDraw> Overlay(tInt32 aView, tCamera aCamera, tV2 aCanvas, tReal32 aZoom, tV2 aSize, tV3 aCenter, tV3 aDimensions, mVoxelMetrics.tMetrics aMetrics, tV3? aColor = null)
 	{
 		if (aView is < 0 or > 2 || aCanvas.X <= 0 || aCanvas.Y <= 0 || aZoom <= 0) { return []; }
 		var Lines = ImmutableArray.CreateBuilder<mUICommands.tDraw>();
@@ -54,7 +54,7 @@ internal static class mVoxelAxisGrid
 					var Start = (tReal32)Math.Max(0, Position - Width / 2f);
 					var End = (tReal32)Math.Min(Extent, Position + Width / 2f);
 					if (End <= Start) { continue; }
-					Lines.Add(new mUICommands.tFillRect(Horizontal ? (Start, 0) : (0, Start), Horizontal ? (End - Start, aSize.Y) : (aSize.X, End - Start), new(38, 54, 70, Alpha)));
+					Lines.Add(new mUICommands.tFillRect(Horizontal ? (Start, 0) : (0, Start), Horizontal ? (End - Start, aSize.Y) : (aSize.X, End - Start), new((tNat8)(aColor?.X ?? 38), (tNat8)(aColor?.Y ?? 54), (tNat8)(aColor?.Z ?? 70), Alpha)));
 				}
 			}
 		}

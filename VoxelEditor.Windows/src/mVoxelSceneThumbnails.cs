@@ -58,6 +58,13 @@ internal static partial class mVoxelThumbnails
 			var Files = SceneFiles(aPath, aIds);
 			var Library = new mVoxelGroups.tLibrary(Files.Index);
 			var Env = this.PreviewEnvironment();
+			
+			if (Scene.Lighting is { } Lighting)
+			{
+				Env.LightColors = Lighting.Colors;
+				Env._SetLightDirection(Lighting.Direction);
+			}
+			
 			if (Env.PatternScale != 1) { Env._SetScale(1); }
 			Env._Update();
 			Scene = mVoxelSceneEditor.FlattenForView(Scene, Library, Env, Native);
@@ -90,7 +97,6 @@ internal static partial class mVoxelThumbnails
 				);
 			}
 
-			this.Environment = Env;
 			var Min = V3(tInt32.MaxValue);
 			var Max = V3(tInt32.MinValue);
 			var NativeAssets = new Dictionary<tInt32, mGpuResidentRenderer.tAsset>();
@@ -144,19 +150,23 @@ internal static partial class mVoxelThumbnails
 			
 			if (Scene.Instances.Count == 0) { Min = Max = V3(); }
 			
-			if (this.ConfiguredFrame || Scene.Instances.Any(a => a.Light != null))
+			var VirtualSize = Scene.Instances.Count == 0 ? V2(1) : GetSpriteSize(Max - Min + V3(1), Env.Camera.M);
+
+			if (
+				this.ConfiguredFrame || Options.PointLights && Scene.Instances.Any(a => a.Light != null)
+				|| PixelFilter != mPixelUpscale.tFilter.Block && VirtualSize.Max() <= cSize - 16
+			)
 			{
 				return CreateLitScene(aRenderer, Scene, Linked, Env, Min, Max);
 			}
 			
-			var VirtualSize = Scene.Instances.Count == 0 ? V2(1) : GetSpriteSize(Max - Min + V3(1), Env.Camera.M);
 			var Texture = this.NewTexture(aRenderer);
 
 			try
 			{
 				if (Native != null)
 				{
-					Native.Begin(Env.Camera, Env.LightDirection, VirtualSize, V2(), V2());
+					Native.Begin(Env.Camera, Env.LightDirection, VirtualSize, V2(), V2(), aLightColors: Env.LightColors);
 					
 					foreach (var Item in Scene.Instances)
 					{
@@ -166,6 +176,7 @@ internal static partial class mVoxelThumbnails
 							V3(Item.Position[0], Item.Position[1], Item.Position[2]) - Center,
 							0,
 							mVoxelEnvironment.Colors(Item, Linked[Item.AssetIndex].Voxels),
+							aSmoothing: Env.SmoothingEnabled,
 							aView: ObjectView(Env, Item.Yaw)
 						);
 					}
@@ -198,6 +209,7 @@ internal static partial class mVoxelThumbnails
 							
 							var Block = Render.Block;
 							Block.CustomColors = mVoxelEnvironment.Colors(a, Linked[a.AssetIndex].Voxels);
+							Block.Smoothing &= Env.SmoothingEnabled;
 							Block.View = ObjectView(Env, a.Yaw);
 							
 							return (
@@ -275,8 +287,8 @@ internal static partial class mVoxelThumbnails
 								Depth = D;
 								Transparent = C.IsTransparent();
 								var Normal = GetNormal3D(Surface.Normal[UV.X, UV.Y], Env.Camera);
-								var H = 50 + Math.Max(0, mV3.Sum(Normal * Env.LightDirection * V3(1, 1, -1))) / 9;
-								var RGB = mSpriteSmoothing.PixelRgb(Surface, UV.X, UV.Y, Item.Colors) * H / 256;
+								var Direct = Math.Max(0, mV3.Sum(Normal * Env.LightDirection * V3(1, 1, -1))) / 9;
+								var RGB = mSpriteSmoothing.PixelRgb(Surface, UV.X, UV.Y, Item.Colors) * Env.LightColors.ScaledIrradiance(Direct) / tLightColors.cIrradianceScale;
 								
 								Color =
 								unchecked((tInt32)0xff000000)
@@ -316,7 +328,7 @@ internal static partial class mVoxelThumbnails
 				Camera.PixelStep = Step;
 				Env.Camera = Camera;
 				var Frame = (VirtualSize + V2(Step - 1)) / Step + V2(16);
-				Native.Begin(Camera, Env.LightDirection, Frame, V2(), V2());
+				Native.Begin(Camera, Env.LightDirection, Frame, V2(), V2(), aLightColors: Env.LightColors);
 				
 				foreach (var Item in Scene.Instances)
 				{
@@ -326,13 +338,14 @@ internal static partial class mVoxelThumbnails
 						V3(Item.Position[0], Item.Position[1], Item.Position[2]) - Center,
 						0,
 						mVoxelEnvironment.Colors(Item, Linked[Item.AssetIndex].Voxels),
+						aSmoothing: Env.SmoothingEnabled,
 						aView: ObjectView(Env, Item.Yaw)
 					);
 				}
 				
 				Native.Render(0, tDebugRenderMode.None, false, Center, 0, false, aBackground: cBackground);
 				var Handle = this.TextureHandle(Texture);
-				Native.CopyPreview(Handle, V2(cSize), cBackground);
+				Native.CopyPreview(Handle, V2(cSize), cBackground, aFilter: PixelFilter);
 				
 				return new()
 				{

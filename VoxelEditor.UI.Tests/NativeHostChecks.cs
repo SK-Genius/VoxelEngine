@@ -33,7 +33,7 @@ internal static class NativeHostChecks
 			}
 			
 			CustomColors(Data).Smoothing = true;
-			mVoxelSprite.Save(Path.Combine(Scratch, "native_Cube[test].vxx"), Data);
+			mVoxelSprite.Save(Path.Combine(Scratch, "native_Cube[test].van"), Data);
 			
 			using var State = new tWindowState
 			{

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using static mV3;
+using static mVoxelRenderer;
 
 public static class mVoxelEnvironment
 {
@@ -14,6 +16,12 @@ public static class mVoxelEnvironment
 		public tInt32? GridStep { get; set; }
 		public tInt32? RoomHeight { get; set; }
 		public tInt32? StoreyHeight { get; set; }
+		public tSceneLighting? Lighting { get; set; }
+	}
+
+	public readonly record struct tSceneLighting(tLightColors Colors, tV3 Direction)
+	{
+		public static readonly tSceneLighting Default = new(tLightColors.Default, V3(5, -3, -9));
 	}
 
 	public sealed class tInstance
@@ -21,6 +29,7 @@ public static class mVoxelEnvironment
 		public tInt32 AssetIndex { get; set; }
 		public tInt32[] Position { get; set; } = [0, 0, 0];
 		public tInt32 Rotation { get; set; }
+		public tInt32 Frame { get; set; }
 		public tInt32 Tilt { get; set; }
 		public tReal32 Yaw { get; set; }
 		public tBool MirrorX { get; set; }
@@ -36,6 +45,7 @@ public static class mVoxelEnvironment
 			AssetIndex = AssetIndex,
 			Position = (tInt32[])Position.Clone(),
 			Rotation = Rotation,
+			Frame = Frame,
 			Tilt = Tilt,
 			Yaw = Yaw,
 			MirrorX = MirrorX,
@@ -124,6 +134,19 @@ public static class mVoxelEnvironment
 		{
 			throw new InvalidDataException("Invalid scene or voxel group format.");
 		}
+
+		if (
+			aEnvironment.Lighting is { } Lighting &&
+			(
+				!Lighting.Colors.Ambient.IsInRange(V3(), V3(255))
+				|| !Lighting.Colors.Directional.IsInRange(V3(), V3(255))
+				|| !Lighting.Direction.IsInRange(V3(-9), V3(9))
+				|| Lighting.Direction != V3() && Lighting.Direction.Abs().Max() != 9
+			)
+		)
+		{
+			throw new InvalidDataException("Scene lighting requires RGB colors from 0 to 255 and a normalized integer direction.");
+		}
 		
 		if (
 			aEnvironment.Assets.Any(a => !mVoxelAssets.IsId(a))
@@ -171,6 +194,7 @@ public static class mVoxelEnvironment
 				|| Instance.Position == null
 				|| Instance.Position.Length != 3
 				|| Instance.Rotation is < 0 or > 3
+				|| Instance.Frame < 0
 				|| Instance.Tilt is < 0 or > 5
 				|| !tReal32.IsFinite(Instance.Yaw) || Instance.Yaw is < 0 or >= 360
 				|| Instance.Light != null && Instance.Yaw != 0
@@ -242,13 +266,20 @@ public static class mVoxelEnvironment
 		}
 		
 		var Result = mVoxelEnvironmentJNI.Parse(File.ReadAllText(aPath), aPath);
-		ValidateGroupYaw(aPath, Result);
+		ValidateGroup(aPath, Result);
 		return Result;
 	}
 
-	private static void ValidateGroupYaw(tText aPath, tEnvironment aEnvironment)
+	private static void ValidateGroup(tText aPath, tEnvironment aEnvironment)
 	{
-		if (mVoxelGroups.IsGroup(aPath) && aEnvironment.Instances.Any(I => I.Yaw != 0))
+		if (!mVoxelGroups.IsGroup(aPath)) { return; }
+		
+		if (aEnvironment.Lighting != null)
+		{
+			throw new InvalidDataException("Scene lighting is only supported in .venv files.");
+		}
+
+		if (aEnvironment.Instances.Any(I => I.Yaw != 0))
 		{
 			throw new InvalidDataException("Object perspective rotation is only supported in scenes, not voxel groups.");
 		}
@@ -262,7 +293,7 @@ public static class mVoxelEnvironment
 		}
 		
 		Validate(aEnvironment);
-		ValidateGroupYaw(aPath, aEnvironment);
+		ValidateGroup(aPath, aEnvironment);
 		var Destination = Path.GetFullPath(aPath);
 		Directory.CreateDirectory(Path.GetDirectoryName(Destination)!);
 		var Temporary = Destination + "." + Guid.NewGuid().ToString("N") + ".tmp";

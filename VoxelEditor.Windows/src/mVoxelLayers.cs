@@ -40,7 +40,7 @@ internal static partial class mVoxelLayers
 		internal HashSet<tV3> Points = new();
 	}
 	internal static tState State(tWindowState aState) => aState.QuadView.Layers;
-	internal static tBool Active(tWindowState aState) => mVoxelQuadView.Fixed(aState) && State(aState).Enabled;
+	internal static tBool Active(tWindowState aState) => aState.Procedural.Draft == null && mVoxelQuadView.Fixed(aState) && State(aState).Enabled;
 	internal static void Sync(tWindowState aState)
 	{
 		var State = mVoxelLayers.State(aState);
@@ -48,21 +48,19 @@ internal static partial class mVoxelLayers
 		State.Position = mV3.Max(V3(-Edge / 2), mV3.Min(V3(Edge - Edge / 2 - 1), State.Position));
 		for (var I = 0; I < 3; I++) { State.Values[I] = Component(State.Position, I).ToString(); }
 	}
-	internal static void Toggle(tWindowState aState)
+	internal static void Toggle(tWindowState S) => SetMode(S, !State(S).Enabled);
+
+	internal static void SetMode(tWindowState S, tBool Enabled)
 	{
-		mVoxelEditorFiles.CancelInteraction(aState);
-		var State = mVoxelLayers.State(aState);
-		State.Enabled = !State.Enabled;
-		aState.MouseTools.Mode = mVoxelMouseTools.tMode.Edit;
-		
-		if (State.Enabled)
-		{
-			aState.Selection.Tool = mVoxelSelection.tTool.None;
-			mVoxelSelection.Release(aState);
-			if (!mVoxelQuadView.Enabled(aState)) { mVoxelQuadView.Toggle(aState); }
-			if (aState.QuadView.Initialized) { mVoxelQuadView.Activate(aState, 0); }
-			Sync(aState);
-		}
+		if (S.MeshImport != null || !mVoxelEditorCommands.IsVoxelItem(S) || State(S).Enabled == Enabled) { return; }
+		mVoxelEditorFiles.CancelInteraction(S);
+		var Layers = State(S);
+		Layers.Enabled = Enabled;
+		Layers.Choose = false;
+		if (!Enabled) { return; }
+		if (!mVoxelQuadView.Enabled(S)) { mVoxelQuadView.Toggle(S); }
+		if (S.QuadView.Initialized && S.QuadView.Active >= 3) { mVoxelQuadView.Activate(S, 0); }
+		Sync(S);
 	}
 	internal static void Mouse(tWindowState aState, tReal32 aX, tReal32 aY, tV2 aOrigin, tV2 aView, tBool aInside)
 	{
@@ -141,7 +139,7 @@ internal static partial class mVoxelLayers
 	{
 		ref var Editor = ref aState.Editor;
 		var Output = V2(Math.Max(1, (int)Math.Round(aView.X * aContext.Scale)), Math.Max(1, (int)Math.Round(aView.Y * aContext.Scale)));
-		var Position = mVoxelQuadView.Bounds(aState.QuadView, aState.QuadView.Active).Position + V2(cSidebarWidth, cTabHeight + mVoxelQuadView.Header);
+		var Position = mVoxelQuadView.Bounds(aState.QuadView, aState.QuadView.Active).Position + V2(mVoxelEditorLayout.Left(aState), cTabHeight + mVoxelQuadView.Header);
 		var Origin = V2((int)Math.Round(Position.X * aContext.Scale), (int)Math.Round(Position.Y * aContext.Scale));
 		var Gpu = Editor.RenderEnv.Renderer as mGpuResidentRenderer.tRenderer;
 		
@@ -156,7 +154,7 @@ internal static partial class mVoxelLayers
 		}
 		
 		Editor.Canvas = CreateSprite(aCanvas, Gpu == null);
-		Editor.Shadow = CreateShadow(V2(), V2());
+		Editor.Shadow = CreateShadow(V2(), V2(), Editor.Shadow.Mode);
 		var State = mVoxelLayers.State(aState);
 		var Axis = mVoxelPlaneEditing.Axis(aState.QuadView.Active);
 		var Edge = Editor.TargetBlock.GetLength(0);
@@ -172,13 +170,13 @@ internal static partial class mVoxelLayers
 			Gpu.Begin(Editor.RenderEnv.Camera, Editor.RenderEnv.LightDirection, aCanvas, V2(), V2(), V3(), tShadowMode.Off);
 			var Original = Gpu.GetAsset(Editor.TargetBlock, mVoxelSelection.RenderRevision(aState));
 			var Selected = Selection == null ? null : Gpu.GetAsset(Selection, mVoxelSelection.RenderRevision(aState));
-			Gpu.RenderLayers(Texture, Original, Selected, Output, aView, Origin, aState.DisplayZoom, Editor.ViewCenter, Axis, Plane, CustomColors(Editor.TargetBlock));
+			Gpu.RenderLayers(Texture, Original, Selected, Output, aView, Origin, aState.DisplayZoom, Editor.ViewCenter, Axis, Plane, CustomColors(Editor.TargetBlock), mVoxelLightingUI.Packed(aState.Settings.BackgroundColor));
 			aState.Pixels = [];
 			return;
 		}
 		
 		aState.Pixels = new tInt32[Output.X * Output.Y];
-		for (var Y = 0; Y < Output.Y; Y++) for (var X = 0; X < Output.X; X++) { aState.Pixels[Y * Output.X + X] = mVoxelPlaneRaster.Pixel(Editor.TargetBlock, Selection, Editor.RenderEnv.Camera, aCanvas, aState.DisplayZoom, aView, Output, Origin, Editor.ViewCenter, Axis, Plane, X, Y); }
+		for (var Y = 0; Y < Output.Y; Y++) for (var X = 0; X < Output.X; X++) { aState.Pixels[Y * Output.X + X] = mVoxelPlaneRaster.Pixel(Editor.TargetBlock, Selection, Editor.RenderEnv.Camera, aCanvas, aState.DisplayZoom, aView, Output, Origin, Editor.ViewCenter, Axis, Plane, X, Y, mVoxelLightingUI.Packed(aState.Settings.BackgroundColor)); }
 		
 		for (var Y = 0; Y < aCanvas.Y; Y++) for (var X = 0; X < aCanvas.X; X++)
 		{

@@ -8,16 +8,15 @@ using static mVoxelEditorWin;
 
 internal static class mVoxelTools
 {
-	internal const tInt32 cHeight = 78;
-
 	internal sealed class tTools
 	{
-		internal tEditMode?[] Slots =
+		internal mVoxelToolCatalog.tTool?[] Slots =
 		[
-			tEditMode.Build,
-			tEditMode.Paint,
-			tEditMode.Erase,
-			tEditMode.Pick,
+			mVoxelToolCatalog.tTool.Build,
+			mVoxelToolCatalog.tTool.Paint,
+			mVoxelToolCatalog.tTool.Erase,
+			mVoxelToolCatalog.tTool.Pick,
+			null,
 			null,
 			null,
 			null,
@@ -25,189 +24,151 @@ internal static class mVoxelTools
 			null,
 		];
 		
-		internal tText? Path;
 		internal tBool AssignSlots;
 	}
 
-	internal static tText Name(tEditMode aMode) =>
-	aMode switch
+	internal static tText Name(tEditMode Mode) => mVoxelToolCatalog.Get(Enum.Parse<mVoxelToolCatalog.tTool>(Mode.ToString())).Name;
+	internal static mVoxelIcons.tIcon Icon(tEditMode Mode) => mVoxelToolCatalog.Get(Enum.Parse<mVoxelToolCatalog.tTool>(Mode.ToString())).Icon;
+
+	internal static mUIListWrapped.tStyle Row(mUIListWrapped.tStyle aStyle, tReal32 aSpacing) =>
+	aStyle with
 	{
-		tEditMode.Build => "Place voxels",
-		tEditMode.Paint => "Paint",
-		tEditMode.Erase => "Erase",
-		_ => "Eyedropper",
+		ListStyle = aStyle.ListStyle with
+		{
+			MinSpacing = aSpacing,
+			Padding = new(6, 0, 6, 0),
+			Alignment2 = tUIAlignmentElement.Center,
+		},
+		MinSpacing2 = 5,
 	};
 
-	internal static mVoxelIcons.tIcon Icon(tEditMode aMode) => aMode switch { tEditMode.Build => mVoxelIcons.tIcon.Build, tEditMode.Paint => mVoxelIcons.tIcon.Paint, tEditMode.Erase => mVoxelIcons.tIcon.Erase, _ => mVoxelIcons.tIcon.Pipette };
 
-	internal static tInt32 Height(tWindowState aState) => cHeight + (aState.Scene == null && aState.QuadView.Layers.Enabled ? 36 : 0);
+	internal static tText Digit(tInt32 Index) => ((Index + 1) % 10).ToString();
 
-	internal static void Slot(tWindowState aState, tInt32 aIndex, tBool aAssign)
+	internal static void Slot(tWindowState S, tInt32 Index, tBool Assign)
 	{
-		if (aState.Scene != null)
+		if (Index < 0 || Index >= S.Tools.Slots.Length || S.WorkspaceTab != mVoxelWorkspace.tTab.Document) { return; }
+		
+		if (!Assign)
 		{
+			if (S.Tools.Slots[Index] is { } Tool) { mVoxelToolCatalog.Select(S, Tool); }
 			return;
 		}
 		
-		if (!aAssign)
-		{
-			if (aState.Tools.Slots[aIndex] is { } Mode)
-			{
-				mVoxelEditorCommands.Tool(aState, Mode);
-			}
-			
-			return;
-		}
-		
-		aState.Tools.Slots[aIndex] = aState.Editor.EditMode;
-		
-		if (aState.Tools.Path is not { } Path)
-		{
-			return;
-		}
+		S.Tools.Slots[Index] = mVoxelToolCatalog.Current(S);
+		mVoxelSettings.Save(S);
+	}
 
+	internal static void Load(tTools Tools, tText Path)
+	{
+		
 		try
 		{
-			Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+			if (!File.Exists(Path)) { return; }
+			var Fields = mJNI.ParseTree(mJNI.ToLines(File.ReadAllText(Path)), Path);
 			
-			File.WriteAllText(
-				Path,
-				tText.Join('\n', aState.Tools.Slots.Select((a, i) => $"{i + 1}={a?.ToString() ?? "Empty"}")) + "\n"
+			for (var I = 0; I < Tools.Slots.Length; I++)
+			{
+				if (!Fields.TryGetValue(Digit(I), out var Entry)) { continue; }
+				var Value = mJNI.ToText(Entry.Lines);
+				
+				if (Value is "Empty" or "Planes" or "5") { Tools.Slots[I] = null; }
+				else if (Enum.TryParse<mVoxelToolCatalog.tTool>(Value, out var Tool) && Enum.IsDefined(Tool)) { Tools.Slots[I] = Tool; }
+			}
+		}
+		catch (Exception Error) when (Error is IOException or UnauthorizedAccessException or ArgumentException) { }
+	}
+
+	internal static void DrawPalette(mRef.tRef<tUIPanel> P, tWindowState S)
+	{
+		var Items = mVoxelToolCatalog.Available(S).ToArray();
+		var Columns = S.Layout.Compact ? 1 : 4;
+		
+		if (!S.Tools.AssignSlots)
+		{
+			for (var I = 0; I < S.Tools.Slots.Length; I++)
+			{
+				if (S.Tools.Slots[I] is { } Tool && mVoxelToolCatalog.Enabled(S, Tool)) { mVoxelMouseBindings.Register(P, S, "tool-slot-" + Digit(I), Tool); }
+			}
+		}
+
+		
+		for (var I = 0; I < Items.Length; I += Columns)
+		{
+			var First = I;
+			
+			P.AddListH(
+				A => A with { MinSpacing = 4 },
+				Row =>
+				{
+					foreach (var Tool in Items.Skip(First).Take(Columns))
+					{
+						var SlotIndex = Array.IndexOf(S.Tools.Slots, Tool.Tool);
+						var Badge = SlotIndex < 0 ? "" : Digit(SlotIndex);
+						if (mVoxelToolCatalog.Enabled(S, Tool.Tool)) { mVoxelMouseBindings.Register(Row, S, Tool.Id, Tool.Tool); }
+						if (mVoxelChrome.Button(Row, S, Tool.Id, Tool.Icon, Tool.Name, Tool.Name + (Badge.Length > 0 ? " | " + Badge : "") + " | Click with left / middle / right to assign", mVoxelToolCatalog.Current(S) == Tool.Tool, aEnabled: mVoxelToolCatalog.Enabled(S, Tool.Tool), aBadge: Badge, aWidth: S.Layout.Compact ? 34 : 64, aHeight: 40)) { mVoxelMouseBindings.Assign(S, Tool.Tool, 1); }
+					}
+				}
 			);
 		}
-		catch (Exception Error) when (Error is IOException or UnauthorizedAccessException)
-		{
-			aState.File.Error = Error.Message;
-		}
 	}
 
-	internal static void Load(tTools aTools, tText aPath)
+	internal static void DrawParameters(mRef.tRef<tUIPanel> P, tWindowState S)
 	{
-		aTools.Path = aPath;
-
-		try
+		if (S.Procedural.Draft is { } Draft)
 		{
-			if (!File.Exists(aPath))
-			{
-				return;
-			}
-			
-			var Fields = mJNI.ParseTree(mJNI.ToLines(File.ReadAllText(aPath)), aPath);
-
-			for (var I = 0; I < 9; I++)
-			{
-				if (!Fields.TryGetValue((I + 1).ToString(), out var Entry))
-				{
-					continue;
-				}
-				
-				var Value = mJNI.ToText(Entry.Lines);
-
-				if (Value == "Empty")
-				{
-					aTools.Slots[I] = null;
-				}
-				else if (Enum.TryParse<tEditMode>(Value, out var Mode) && Enum.IsDefined(Mode))
-				{
-					aTools.Slots[I] = Mode;
-				}
-			}
+			P.AddText(Draft.Plugin.Descriptor.Name, T => T with { Color = new(80, 200, 255) });
+			if (mVoxelChrome.Button(P, S, "shape-show-parameters", mVoxelIcons.tIcon.Shapes, "Shape parameters", "Shape parameters | Drag the box to resize or move | Enter: apply | Esc: discard")) { mVoxelPanels.Select(S, mVoxelPanels.tPanel.Shapes); }
+			return;
 		}
-		catch (Exception Error) when (Error is IOException or UnauthorizedAccessException or ArgumentException)
-		{ /* Use the defaults if settings cannot be read. */
-		}
-	}
-
-	internal static void Draw(mRef.tRef<tUIPanel> aRoot, tWindowState aState)
-	{
-		var Root = aRoot.RequireOpenPanel();
-		var Width = Root.Draw.Size.X;
-
-		using var Panel = new mRef.tRef<tUIPanel>(
-			Root with
-			{
-				Draw = new(
-					(0, Root.Draw.Size.Y - Height(aState) - mVoxelChrome.StatusHeight),
-					(Width, Height(aState)),
-					new("tool-shortcuts"),
-					[new mUICommands.tFillRect(default, (Width, Height(aState)), new(24, 30, 37))]
-				),
-				Input = aState.File.Dialog == mVoxelEditorFiles.tDialog.None ? Root.Input : mUIInput.tSnapshot.Empty,
-				AutomationRequests =
-				aState.File.Dialog == mVoxelEditorFiles.tDialog.None ? Root.AutomationRequests : [],
-				IsRoot = false,
-				Size = default,
-			}
-		);
-
-		Panel.With<mUIButton.tStyle>(
-			a => a with { PaddingX = 6, PaddingY = 5 },
-			aP =>
-			aP.AddListV(
-				a => a with { Padding = tUIPadding.All(6), MinSpacing = 5 },
-				aP =>
-				{
-					aP.AddListH(
-						a => a with { MinSpacing = 6 },
-						aRow =>
-						{
-							if (aState.Scene != null) { mVoxelMouseTools.DrawScene(aRow, aState); }
-							else
-							{
-								foreach (var Mode in new[] { tEditMode.Pick, tEditMode.Paint, tEditMode.Build, tEditMode.Erase })
-								{
-									if (mVoxelChrome.Button(aRow, aState, $"edit-mode-{Mode}", Icon(Mode), Name(Mode), Name(Mode) + " | Click or drag with the left mouse button", aState.MouseTools.Mode == mVoxelMouseTools.tMode.Edit && aState.Editor.EditMode == Mode && !mVoxelSelection.IsSelecting(aState))) { mVoxelEditorCommands.Tool(aState, Mode); }
-								}
-							
-								if (mVoxelChrome.Button(aRow, aState, "voxel-quad-view", mVoxelIcons.tIcon.Grid, "Toggle 1 / 4 views", "Toggle 1 / 4 views | Ctrl+Alt+Q", aState.Settings.QuadView)) { mVoxelQuadView.Toggle(aState); }
-								if (mVoxelChrome.Button(aRow, aState, "voxel-layers", mVoxelIcons.tIcon.Layers, "Edit planes", "Edit planes | Choose planes with the plane tool", aState.QuadView.Layers.Enabled)) { if (aState.QuadView.Layers.Enabled && aState.MouseTools.Mode != mVoxelMouseTools.tMode.Edit) { mVoxelMouseTools.Select(aState, mVoxelMouseTools.tMode.Edit); } else { mVoxelLayers.Toggle(aState); } }
-								if (mVoxelChrome.Button(aRow, aState, "voxel-selection", mVoxelIcons.tIcon.Select, "Selection", "Selection | Drag in an axis view | Esc cancels", mVoxelSelection.IsSelecting(aState) && aState.MouseTools.Mode == mVoxelMouseTools.tMode.Edit)) { mVoxelSelection.Tool(aState, mVoxelSelection.IsSelecting(aState) && aState.MouseTools.Mode == mVoxelMouseTools.tMode.Edit ? mVoxelSelection.tTool.None : mVoxelSelection.tTool.Select); }
-								if (mVoxelChrome.Button(aRow, aState, "voxel-references", mVoxelIcons.tIcon.Folder, "Reference items", "Open / close reference items in the side panel", aState.References.ShowDock)) { if (aState.References.ShowDock) { aState.References.ShowDock = false; } else { mVoxelReferencesView.Open(aState); } }
-								aRow.AddText(mVoxelMouseTools.Name(aState));
-								mVoxelMouseTools.DrawBrush(aRow, aState);
-							}
-						}
-					);
-
-					aP.AddListH(
-						a => a with { MinSpacing = 4 },
-						aRow =>
-						{
-							if (aState.Scene == null)
-							{
-								for (var I = 0; I < 9; I++)
-								{
-									var Mode = aState.Tools.Slots[I];
-									var Label = $"{I + 1} " + (Mode is { } M ? Name(M) : "Empty");
-									if (mVoxelChrome.Button(aRow, aState, $"tool-slot-{I + 1}", Mode is { } Tool ? Icon(Tool) : mVoxelIcons.tIcon.Add, Label, Label + $" | {I + 1}: use | Assign slots: bind current tool", aState.MouseTools.Mode == mVoxelMouseTools.tMode.Edit && Mode == aState.Editor.EditMode && !mVoxelSelection.IsSelecting(aState), aHeight: 28, aWidth: 42, aBadge: (I + 1).ToString())) { Slot(aState, I, aState.Tools.AssignSlots); }
-								}
-								
-								if (mVoxelChrome.Button(aRow, aState, "tool-slot-assign", mVoxelIcons.tIcon.Settings, "Assign slots", "Toggle assignment, then click a numbered slot to bind the active voxel tool", aState.Tools.AssignSlots, aHeight: 28)) { aState.Tools.AssignSlots = !aState.Tools.AssignSlots; }
-							}
-							
-							mVoxelMouseTools.DrawNavigation(aRow, aState);
-						}
-					);
-					
-					mVoxelLayers.DrawTools(aP, aState);
-				}
-			)
-		);
-
-		var Done = Panel.RequireOpenPanel();
 		
-		aRoot.Set(
-			mUI.AddElementDraw(
-				Root with
+		P.AddText(mVoxelMouseTools.Name(S), A => A with { Color = new(80, 200, 255) });
+		if (S.MeshImport != null) { mVoxelMeshImport.Draw(P, S); return; }
+		if (S.MouseTools.Mode is mVoxelMouseTools.tMode.Pan or mVoxelMouseTools.tMode.Orbit or mVoxelMouseTools.tMode.Zoom or mVoxelMouseTools.tMode.Light) { return; }
+		if (S.Scene != null) { mVoxelSceneEditor.DrawSidebar(P, S); return; }
+		mVoxelSelectionUI.Draw(P, S);
+		if (mVoxelSelection.IsSelecting(S)) { return; }
+		
+		if (S.Editor.EditMode != tEditMode.Pick)
+		{
+			mVoxelMouseTools.DrawBrush(P, S);
+			mVoxelLayers.DrawTools(P, S);
+			mVoxelLayers.Draw(P, S);
+		}
+		
+		if (S.Editor.EditMode is tEditMode.Paint or tEditMode.Build) { mVoxelColorUI.Draw(P, S); }
+	}
+
+	internal static void Draw(mRef.tRef<tUIPanel> Root, tWindowState S)
+	{
+		var Width = Root.RequireOpenPanel().Draw.Size.X;
+		
+		mVoxelEditorLayout.Pane(
+			Root,
+			S,
+			"tool-shortcuts",
+			0,
+			S.Layout.Size.Y - mVoxelChrome.StatusHeight,
+			Width,
+			34,
+			P =>
+			P.AddListH(
+				A => A with { Padding = new(6, 3, 6, 0), MinSpacing = 4 },
+				Row =>
 				{
-					State = Done.State,
-					AutomationRequests =
-					aState.File.Dialog == mVoxelEditorFiles.tDialog.None
-					? Done.AutomationRequests
-					: Root.AutomationRequests,
-					FocusOrderCurrent = Done.FocusOrderCurrent,
-				},
-				Done.Draw
+					mVoxelMouseBindings.DrawStatus(Row, S);
+					
+					for (var I = 0; I < S.Tools.Slots.Length; I++)
+					{
+						var Tool = S.Tools.Slots[I];
+						var Definition = Tool.HasValue ? mVoxelToolCatalog.Get(Tool.Value) : null;
+						var Label = Digit(I) + " " + (Definition?.Name ?? "Empty");
+						if (mVoxelChrome.Button(Row, S, "tool-slot-" + Digit(I), Definition?.Icon ?? mVoxelIcons.tIcon.Add, Label, Label + " | Ctrl+digit or Assign slots binds the active tool", Tool == mVoxelToolCatalog.Current(S), aEnabled: S.Tools.AssignSlots || Tool.HasValue && mVoxelToolCatalog.Enabled(S, Tool.Value), aHeight: 28, aWidth: 34, aBadge: Digit(I))) { if (S.Tools.AssignSlots) { Slot(S, I, true); } else if (Tool.HasValue) { mVoxelMouseBindings.Assign(S, Tool.Value, 1); } }
+					}
+					
+					if (mVoxelChrome.Button(Row, S, "tool-slot-assign", mVoxelIcons.tIcon.Shortcut, "Assign slots", "Click a numbered slot to bind the active tool", S.Tools.AssignSlots, aHeight: 28)) { S.Tools.AssignSlots = !S.Tools.AssignSlots; }
+					if (mVoxelChrome.Button(Row, S, "ui-compact", mVoxelIcons.tIcon.Compact, "Collapse UI", "Collapse / expand UI | F11", S.Layout.Compact, aHeight: 28)) { mVoxelEditorLayout.Toggle(S); }
+				}
 			)
 		);
 	}

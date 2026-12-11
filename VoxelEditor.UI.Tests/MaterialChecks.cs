@@ -144,7 +144,7 @@ internal static class MaterialChecks
 					State.SidebarScroll = 0;
 				}
 
-				var File = Path.Combine(Folder, Native ? "gpu.vxx" : "cpu.vxx");
+				var File = Path.Combine(Folder, Native ? "gpu.van" : "cpu.van");
 				mVoxelSprite.Save(File, State.Editor.TargetBlock);
 				var Saved = System.IO.File.ReadAllBytes(File);
 				var Loaded = mVoxelSprite.Load(File);
@@ -221,7 +221,7 @@ internal static class MaterialChecks
 						"Selecting a custom slot and clicking the viewport did not create voxels with byte 126/127."
 					);
 					
-					var PlacedFile = Path.Combine(Folder, $"placed-{Native}-{Value}.vxx");
+					var PlacedFile = Path.Combine(Folder, $"placed-{Native}-{Value}.van");
 					mVoxelSprite.Save(PlacedFile, State.Editor.TargetBlock);
 					
 					Check(
@@ -253,7 +253,7 @@ internal static class MaterialChecks
 					Capture("paint-mode", Draw);
 				}
 
-				mVoxelSprite.Save(Path.Combine(Folder, "item_Materials[test].vxx"), State.Editor.TargetBlock);
+				mVoxelSprite.Save(Path.Combine(Folder, "item_Materials[test].van"), State.Editor.TargetBlock);
 				
 				var Scene = new mVoxelSceneEditor.tSceneState
 				{

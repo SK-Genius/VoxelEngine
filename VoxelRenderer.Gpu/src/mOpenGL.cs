@@ -133,6 +133,8 @@ internal sealed class tOpenGL : IDisposable
 	private delegate void tUniform3i(tInt32 aLocation, tInt32 aX, tInt32 aY, tInt32 aZ);
 	private delegate void tDispatchCompute(tNat32 aX, tNat32 aY, tNat32 aZ);
 	private delegate void tMemoryBarrier(tNat32 aBits);
+	private delegate void tQueryCounter(tNat32 aQuery, tNat32 aTarget);
+	private delegate void tQueryResult(tNat32 aQuery, tNat32 aName, out tNat64 aValue);
 
 	private tWindow? Window;
 	private readonly IntPtr SharedContext;
@@ -184,6 +186,10 @@ internal sealed class tOpenGL : IDisposable
 	private readonly tUniform3i Uniform3i;
 	private readonly tDispatchCompute DispatchCompute;
 	private readonly tMemoryBarrier MemoryBarrier;
+	private tGenBuffers? GenQueries;
+	private tQueryCounter? QueryCounter;
+	private tGetStatus? GetQueryObject;
+	private tQueryResult? GetQueryResult;
 	public tText Name { get; private set; } = "OpenGL 4.3";
 
 	private static T Load<T>(tText aName)
@@ -360,6 +366,28 @@ internal sealed class tOpenGL : IDisposable
 
 	public IntPtr Fence() => this.FenceSync(0x9117, 0);
 
+	internal tNat32 NewTimingQuery()
+	{
+		this.GenQueries ??= Load<tGenBuffers>("glGenQueries");
+		this.GenQueries(1, out var Query);
+		return Query;
+	}
+
+	internal void Timestamp(tNat32 aQuery) => (this.QueryCounter ??= Load<tQueryCounter>("glQueryCounter"))(aQuery, 0x8E28);
+
+	internal tBool TimingQueryReady(tNat32 aQuery)
+	{
+		(this.GetQueryObject ??= Load<tGetStatus>("glGetQueryObjectiv"))(aQuery, 0x8867, out var Ready);
+		return Ready != 0;
+	}
+
+	internal tNat64 TimingTimestamp(tNat32 aQuery)
+	{
+		(this.GetQueryResult ??= Load<tQueryResult>("glGetQueryObjectui64v"))(aQuery, 0x8866, out var Result);
+		return Result;
+	}
+
+
 	public void WaitShared(IntPtr aFence)
 	{
 		if (Environment.CurrentManagedThreadId != this.SharedThreadId)
@@ -462,7 +490,7 @@ internal sealed class tOpenGL : IDisposable
 
 	public void Image(tNat32 aTexture) => this.BindImageTexture(0, aTexture, 0, false, 0, 0x88B9, 0x8058);
 
-	public void ReadImage(tNat32 aTexture) => this.BindImageTexture(1, aTexture, 0, false, 0, 0x88B8, 0x8058);
+	public void ReadImage(tNat32 aTexture, tNat32 aBinding = 1) => this.BindImageTexture(aBinding, aTexture, 0, false, 0, 0x88B8, 0x8058);
 
 	public tNat32 NewTexture(tInt32 aWidth, tInt32 aHeight)
 	{

@@ -83,8 +83,9 @@ internal static partial class mVoxelSelection
 		}
 	}
 
-	internal static ImmutableArray<mUICommands.tDraw> Overlay(tWindowState aState, tCamera aCamera, tV2 aCanvas, tReal32 aZoom, tV2 aSize, tV3 aCenter)
+	internal static ImmutableArray<mUICommands.tDraw> Overlay(tWindowState aState, tCamera aCamera, tV2 aCanvas, tReal32 aZoom, tV2 aSize, tV3 aCenter, tInt32 aPane = -1)
 	{
+		if (aState.Procedural.Draft != null) { return []; }
 		var Commands = ImmutableArray.CreateBuilder<mUICommands.tDraw>();
 		
 		(tReal32 X, tReal32 Y) Project(Vector3 Point)
@@ -99,7 +100,11 @@ internal static partial class mVoxelSelection
 			);
 		}
 		
-		if (HasSelection(aState) && IsSelecting(aState))
+		if (HasSelection(aState) && aState.Selection.Tool == tTool.Transform)
+		{
+			Commands.AddRange(TransformOverlay(aState, aCamera, aCanvas, aZoom, aSize, aCenter, aPane));
+		}
+		else if (HasSelection(aState) && IsSelecting(aState))
 		{
 			var Model = aState.Selection.Model!;
 			var Bounds = Model.Bounds()!.Value;
@@ -122,7 +127,7 @@ internal static partial class mVoxelSelection
 			foreach (var P in new[] { (X, Y), (X + W, Y), (X, Y + H), (X + W, Y + H) }) { Commands.Add(new mUICommands.tFillRect((P.Item1 - 2, P.Item2 - 2), (5, 5), new(32, 180, 235))); }
 		}
 		
-		if (aState.Selection.Stroke is { } Draft && aState.Selection.Tool is tTool.Select or tTool.Deselect)
+		if (aState.Selection.Stroke is { Operation: tTool.Select or tTool.Deselect } Draft)
 		{
 			var Start = Project(new(Draft.Start.X, Draft.Start.Y, Draft.Start.Z));
 			var End = Project(new(Draft.Current.X, Draft.Current.Y, Draft.Current.Z));

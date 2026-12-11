@@ -10,7 +10,10 @@ void main() {
 		ivec3 p = q - dimensions / 2;
 		ivec2 sampleUV = uv * pixelStep + spriteClip.xy - project(p).xy - ((spriteFullSize.xy - patternSize.xy) >> 1);
 		ivec4 pat = patterns[sampleUV.x * patternSize.y + sampleUV.y];
-		atlas[i] = ivec4(smoothColor(q / smoothingScale, q % smoothingScale - ivec3(smoothingScale == 3 ? 1 : 0), ivec4(0)), atlas[i].y, (pat.z & 255) | ((pat.w & 255) << 8), 0);
+		ivec3 source;
+		int c = smoothColor(q / smoothingScale, q % smoothingScale - ivec3(smoothingScale == 3 ? 1 : 0), ivec4(0), source);
+		int reference = (source.z * smoothDimensions.y + source.y) * smoothDimensions.x + source.x;
+		atlas[i] = ivec4(c, atlas[i].y, (pat.z & 255) | ((pat.w & 255) << 8), reference);
 		return;
 	}
 	ivec3 q = ivec3(gl_GlobalInvocationID.x, int(gl_GlobalInvocationID.y) % smoothDimensions.y, int(gl_GlobalInvocationID.y) / smoothDimensions.y);
@@ -24,7 +27,8 @@ void main() {
 	int start = smoothingScale == 3 ? -1 : 0;
 	for (int subIndex = 0; subIndex < smoothSubcellCount; subIndex++) {
 		ivec3 delta = ivec3(subIndex % smoothingScale, (subIndex / smoothingScale) % smoothingScale, subIndex / (smoothingScale * smoothingScale)) + ivec3(start);
-		int c = smoothColor(q, delta, clip);
+		ivec3 source;
+		int c = smoothColor(q, delta, clip, source);
 		if ((c & 127) == 0 || int((c & 128) != 0) != materialPass) continue;
 		ivec3 sub = q * smoothingScale + delta - ivec3(start);
 		if (any(greaterThanEqual(sub, dimensions))) continue;

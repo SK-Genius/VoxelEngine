@@ -73,7 +73,7 @@ internal static class ObjectRotationChecks
 			}
 			
 			Source[6, 5, 5] = RGBA(1, 3, 4, true);
-			mVoxelSprite.Save(Path.Combine(Folder, "rotate_Fixture.vxx"), Source);
+			mVoxelSprite.Save(Path.Combine(Folder, "rotate_Fixture.van"), Source);
 			using var State = new tWindowState { Editor = mVoxelEditor.Create(V2(257, 239), 1), UIRenderer = aContext.Renderer, ShowAssets = false };
 			State.File.AssetsDirectory = Folder;
 			SetIsometricView(State);

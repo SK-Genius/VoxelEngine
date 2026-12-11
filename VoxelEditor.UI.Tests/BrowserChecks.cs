@@ -32,7 +32,7 @@ internal static class BrowserChecks
 				}
 			}
 			
-			var AssetPath = Path.Combine(Folder, "a_Box[holz].vxx");
+			var AssetPath = Path.Combine(Folder, "a_Box[holz].van");
 			mVoxelSprite.Save(AssetPath, Data);
 			var ScenePath = Path.Combine(Folder, "00_Raum.venv");
 			
@@ -93,7 +93,7 @@ internal static class BrowserChecks
 			
 			Check(Top.Length > 0, "The scene preview hides the +Z faces.");
 			// Resolve through stable IDs after a rename, and watch linked file edits.
-			var Renamed = Path.Combine(Folder, "a_Renamed[test].vxx");
+			var Renamed = Path.Combine(Folder, "a_Renamed[test].van");
 			File.Move(AssetPath, Renamed);
 			Reference.DependencyChecked = Native.DependencyChecked = 0;
 			var CpuRenamed = Cpu.GetFileForValidation(aContext.Renderer, ScenePath);
@@ -133,7 +133,7 @@ internal static class BrowserChecks
 			mVoxelEnvironment.Save(MissingPath, new() { Assets = ["late"], Instances = [new() { AssetIndex = 0 }] });
 			var Missing = Gpu.GetFileForValidation(aContext.Renderer, MissingPath);
 			Check(Missing.Error != null && !Missing.Loading, "Missing scene links crashed thumbnail generation.");
-			mVoxelSprite.Save(Path.Combine(Folder, "late_Cup.vxx"), Data);
+			mVoxelSprite.Save(Path.Combine(Folder, "late_Cup.van"), Data);
 			Missing.DependencyChecked = 0;
 			
 			Check(

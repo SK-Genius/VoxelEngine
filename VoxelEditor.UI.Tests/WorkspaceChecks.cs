@@ -26,9 +26,9 @@ internal static class WorkspaceChecks
 
 			foreach (var Folder in new[] { A, B })
 			{
-				for (var I = 0; I < 40; I++)
+				for (var I = 0; I < 80; I++)
 				{
-					mVoxelSprite.Save(Path.Combine(Folder, $"a{I:D2}_Item.vxx"), Data);
+					mVoxelSprite.Save(Path.Combine(Folder, $"a{I:D2}_Item.van"), Data);
 					
 					mVoxelEnvironment.Save(
 						Path.Combine(Folder, $"Scene_{I:D2}.venv"),
@@ -121,9 +121,9 @@ internal static class WorkspaceChecks
 					Draw();
 				}
 
-				void Open(tBool aScene, tText aPath)
+				void Open(tText aPath)
 				{
-					var P = Center(mVoxelLibrary.Id(aScene, aPath) + "-preview");
+					var P = Center(mVoxelLibrary.Id(aPath) + "-preview");
 					Button(true, P, 2);
 					Button(false, P, 2);
 					Draw();
@@ -185,38 +185,38 @@ internal static class WorkspaceChecks
 				Invoke("tab-plus");
 				Invoke("library-folder-" + A);
 				var FolderState = State.Library.Folders[A];
-				var Left = Rect("library-scenes");
-				var Right = Rect("library-items");
+				var Left = Rect("library-item-grid");
+				var Right = Rect("library-item-dock");
 				
 				Check(
 					State.WorkspaceTab == mVoxelWorkspace.tTab.Library
-					&& Math.Abs(Left.Size.Y - Right.Size.Y) < .01f
-					&& Left.Pos.Y + Left.Size.Y <= Right.Pos.Y
-					&& Left.Pos.X == Right.Pos.X,
-					"The + tab does not show scenes above items in equal halves."
+					&& Left.Pos.X + Left.Size.X <= Right.Pos.X
+					&& Right.Pos.Y < Left.Pos.Y
+					&& !aContext.State.ElementRectsPrev.ContainsKey(new("library-scene-grid")),
+					"The + tab needs one item grid and a dock to its right."
 				);
 				
 				Check(
 					Rect("library-new-scene").Pos.Y < Left.Pos.Y
-					&& Rect("library-new-item").Pos.Y < Right.Pos.Y
+					&& Rect("library-new-item").Pos.Y < Left.Pos.Y
 					&& State.Library.Edge == "16",
 					"The creation row is missing or ignores global defaults."
 				);
 				
 				Check(
-					State.Thumbnails.CachedPaths.Length < 80
-					&& !State.Thumbnails.CachedPaths.Any(a => a.Contains("a39_") || a.EndsWith("Scene_39.venv")),
+					State.Thumbnails.CachedPaths.Length < 160
+					&& !State.Thumbnails.CachedPaths.Any(a => a.Contains("a79_") || a.EndsWith("Scene_79.venv")),
 					"The + tab eagerly loaded invisible previews."
 				);
 				
-				var FirstTile = Rect(mVoxelLibrary.Id(false, Path.Combine(A, "a00_Item.vxx")) + "-preview");
+				var FirstTile = Rect(mVoxelLibrary.Id(Path.Combine(A, "a00_Item.van")) + "-preview");
 				
 				var FirstRows = Enumerable
 				.Range(0, 40)
 				.TakeWhile(
 					I =>
 					aContext.State.ElementRectsPrev.TryGetValue(
-						new(mVoxelLibrary.Id(false, Path.Combine(A, $"a{I:D2}_Item.vxx")) + "-preview"),
+						new(mVoxelLibrary.Id(Path.Combine(A, $"a{I:D2}_Item.van")) + "-preview"),
 						out var R
 					)
 					&& Math.Abs(R.Pos.X - FirstTile.Pos.X) < .01f
@@ -224,7 +224,7 @@ internal static class WorkspaceChecks
 				.Count();
 				
 				var NextColumn = Rect(
-					mVoxelLibrary.Id(false, Path.Combine(A, $"a{FirstRows:D2}_Item.vxx")) + "-preview"
+					mVoxelLibrary.Id(Path.Combine(A, $"a{FirstRows:D2}_Item.van")) + "-preview"
 				);
 				
 				Check(
@@ -244,20 +244,13 @@ internal static class WorkspaceChecks
 				);
 				
 				var Revision = State.Editor.Revision;
-				Invoke(mVoxelLibrary.Id(false, Path.Combine(A, "a00_Item.vxx")) + "-select");
+				Invoke(mVoxelLibrary.Id(Path.Combine(A, "a00_Item.van")) + "-select");
 				
 				Check(
 					State.Documents.Count == 1
 					&& State.Editor.Revision == Revision
 					&& State.WorkspaceTab == mVoxelWorkspace.tTab.Library,
 					"A single library click opened or edited a document."
-				);
-				
-				Wheel("library-scene-grid", -1000);
-				
-				Check(
-					FolderState.SceneScroll == FolderState.SceneScrollMax && FolderState.ItemScroll == 0,
-					"Scene scrolling affected the item list."
 				);
 				
 				Wheel("library-item-grid", -1000);
@@ -270,21 +263,20 @@ internal static class WorkspaceChecks
 				Invoke("library-folder-" + B);
 				
 				Check(
-					State.Library.Folders[B].SceneScroll == 0 && State.Library.Folders[B].ItemScroll == 0,
+					State.Library.Folders[B].ItemScroll == 0,
 					"Folder tabs shared scrolling state."
 				);
 				
 				Invoke("library-folder-" + A);
 				
 				Check(
-					FolderState.SceneScroll == FolderState.SceneScrollMax
-					&& FolderState.ItemScroll == FolderState.ItemScrollMax,
-					"Returning to a folder lost its scroll positions."
+					FolderState.ItemScroll == FolderState.ItemScrollMax,
+					"Returning to a folder lost its scroll position."
 				);
 
 				if (aScreenshots != null)
 				{
-					FolderState.SceneScroll = FolderState.ItemScroll = 0;
+					FolderState.ItemScroll = 0;
 					Draw();
 					
 					foreach (var PathName in State.Thumbnails.CachedPaths.ToArray())
@@ -295,7 +287,6 @@ internal static class WorkspaceChecks
 					Capture("workspace-columns-" + (Native ? "gpu" : "cpu"));
 				}
 
-				Set("library-scene-filter", "Scene_00");
 				Set("library-item-filter", "a00");
 				
 				if (aScreenshots != null)
@@ -303,12 +294,12 @@ internal static class WorkspaceChecks
 					Capture("workspace-library-" + (Native ? "gpu" : "cpu"));
 				}
 				
-				Open(false, Path.Combine(A, "a00_Item.vxx"));
+				Open(Path.Combine(A, "a00_Item.van"));
 				
 				Check(
 					State.WorkspaceTab == mVoxelWorkspace.tTab.Document
 					&& State.Documents.Count == 2
-					&& State.File.Path == Path.Combine(A, "a00_Item.vxx")
+					&& State.File.Path == Path.Combine(A, "a00_Item.van")
 					&& State.Editor.TargetBlock.GetLength(0) == 4,
 					"Double-click did not load the item into its own tab."
 				);
@@ -328,7 +319,8 @@ internal static class WorkspaceChecks
 				);
 				
 				Invoke("tab-plus");
-				Open(true, Path.Combine(A, "Scene_00.venv"));
+				Set("library-item-filter", "Scene_00");
+				Open(Path.Combine(A, "Scene_00.venv"));
 				
 				Check(
 					State.Scene?.Data.Instances.Count == 1 && State.File.AssetsDirectory == A,
@@ -371,7 +363,7 @@ internal static class WorkspaceChecks
 				State.ShowAssets = true;
 				State.Dock.Query = "a00";
 				State.Dock.LastScan = -1000;
-				Invoke("dock-items");
+				Invoke("panel-Assets");
 				var Scene = State.Scene!;
 				Scene.NeedsFit = false;
 				Scene.Center = V3();

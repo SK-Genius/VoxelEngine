@@ -14,10 +14,10 @@ public static partial class mGpuResidentRenderer
 			tInt32 aRotation,
 			tSpriteLayout aLayout,
 			tV2 aClip,
-			tSpriteEntry aEntry,
-			tCustomColors aColors
+			tSpriteEntry aEntry
 		)
 		{
+			using var Timing = new tProfileScope(ref this.SmoothingTicks);
 			this.GL.Bind(0, aAsset.Buffer);
 			this.GL.Bind(1, this.PatternBuffer);
 			this.GL.Bind(7, this.ShadowAtlas.Buffer);
@@ -30,7 +30,7 @@ public static partial class mGpuResidentRenderer
 				{
 					var Offset = V2(X, Y);
 					var Size = mV2.Min(V2(this.SmoothingTileSize), aEntry.Size - Offset);
-					this.BuildSmoothedTile(aAsset, aRotation, aLayout, aClip, aEntry, aColors, Offset, Size);
+					this.BuildSmoothedTile(aAsset, aRotation, aLayout, aClip, aEntry, Offset, Size);
 				}
 			}
 
@@ -43,7 +43,6 @@ public static partial class mGpuResidentRenderer
 			tSpriteLayout aLayout,
 			tV2 aClip,
 			tSpriteEntry aEntry,
-			tCustomColors aColors,
 			tV2 aOffset,
 			tV2 aSize
 		)
@@ -98,6 +97,7 @@ public static partial class mGpuResidentRenderer
 				this.GL.Set(Raster, "smoothingScale", Scale);
 				this.GL.Set(Raster, "atlasPaged", 0);
 				this.V(Raster, "blockSize", aAsset.Size);
+				this.GL.Set(Raster, "voxelSparse", aAsset.BrickCount >= 0 ? 1 : 0);
 				this.V(Raster, "cropCenter", aLayout.Center);
 				this.V(Raster, "smoothDimensions", aLayout.Dimensions);
 				this.V(Raster, "spriteSize", HighSize);
@@ -130,8 +130,6 @@ public static partial class mGpuResidentRenderer
 				this.V(Reduce, "spriteFullSize", aLayout.Size);
 				this.V(Reduce, "spriteClip", Clip);
 				this.GL.Set(Reduce, "rotation", aRotation);
-				this.GL.Set(Reduce, "materialPass", Pass);
-				this.GL.Set(Reduce, "smoothingColors", aColors.First.Value | (aColors.Second.Value << 8));
 				this.GL.Dispatch(WorkSize.X, WorkSize.Y);				
 				this.GL.Bind(2, this.SpriteAtlas.Buffer);
 				var Blur = this.Use("SmoothBlur");

@@ -17,7 +17,9 @@ internal static class Program
 			}
 
 			var Checks =
-			aArguments.Contains("--material-checks") ? MaterialChecks.Run()
+			aArguments.Contains("--smoothing-position-checks") ? SmoothingPositionChecks.Run()
+			: aArguments.Contains("--voxel-brick-checks") ? VoxelBrickChecks.Run()
+			: aArguments.Contains("--material-checks") ? MaterialChecks.Run()
 			: aArguments.Contains("--atlas-checks") ? AtlasChecks.Run()
 			: aArguments.Contains("--smoothing-checks") ? SmoothingChecks.Run()
 			: aArguments.Contains("--smoothing-tile-checks") ? SmoothingChecks.Run(true)
@@ -27,6 +29,7 @@ internal static class Program
 			+ VisibilityChecks.Run()
 			+ AtlasChecks.Run()
 			+ MaterialChecks.Run()
+			+ VoxelBrickChecks.Run()
 			+ SmoothingChecks.Run();
 
 			Console.WriteLine($"PASS: {Checks} resident GPU/CPU checks.");

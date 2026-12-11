@@ -36,14 +36,19 @@ internal static class Program
 	{
 		try
 		{
-			Console.WriteLine($"PASS: {OctreeChecks.Run()} immutable octree and VXX checks.");
+			if (aArguments.Length == 2 && aArguments[0] == "--asset-format-checks") { return AssetFormatChecks.Run(aArguments[1]); }
+			Console.WriteLine($"PASS: {AnimationChecks.Run()} VAN animation codec and playback checks.");
+			Console.WriteLine($"PASS: {OctreeChecks.Run()} immutable octree and VAN checks.");
 			Console.WriteLine($"PASS: {PlaneChecks.Run()} bounded plane drawing checks.");
 			if (aArguments.Contains("--octree-checks")) { return 0; }
 			Console.WriteLine($"PASS: {GroupColorChecks.Run()} recursive group color checks.");
 			Console.WriteLine($"PASS: {ReferenceChecks.Run()} headless voxel reference checks.");
 			Console.WriteLine($"PASS: {EditingChecks.Run()} headless voxel editing checks.");
+			Console.WriteLine($"PASS: {SelectionTransformChecks.Run()} lossless selection transform checks.");
+			Console.WriteLine($"PASS: {MeshImportChecks.Run()} mesh parser and voxelization checks.");
 			if (aArguments.Contains("--editing-checks")) { return 0; }
 			Console.WriteLine($"PASS: {SmoothScaleChecks.Run()} smooth 3x voxel checks.");
+			Console.WriteLine($"PASS: {DownscaleChecks.Run()} voxel downscale checks.");
 			Console.WriteLine($"PASS: {AssetSmoothingChecks.Run()} asset smoothing checks.");
 			Console.WriteLine($"PASS: {SmoothingModeChecks.Run()} smoothing mode plane, thickness and persistence checks.");
 			Console.WriteLine($"PASS: {GroupChecks.Run()} voxel group checks.");

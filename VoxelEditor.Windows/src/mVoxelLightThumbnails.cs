@@ -56,7 +56,7 @@ internal static partial class mVoxelThumbnails
 				}
 			}
 			
-			var Lighting = mVoxelSceneEditor.CreateLighting(Scene, Size);
+			var Lighting = Options.PointLights ? mVoxelSceneEditor.CreateLighting(Scene, Size) : null;
 			aEnv.PointLighting = Lighting;
 			var Texture = this.NewTexture(aRenderer);
 
@@ -66,7 +66,7 @@ internal static partial class mVoxelThumbnails
 				{
 					this.FlushUI(aRenderer);
 					
-					var Layout = Options.ShadowMode == tShadowMode.Off
+					var Layout = Options.ShadowMode == tShadowMode.Off || !aEnv.HasDirectionalLight
 					? (Size: V2(), Offset: V2(), Origin: V3())
 					: GetShadowLayout(aMin, aMax, aEnv.LightDirection, Center);
 					
@@ -79,7 +79,8 @@ internal static partial class mVoxelThumbnails
 						Layout.Size,
 						Layout.Offset,
 						Layout.Origin,
-						Options.ShadowMode
+						Options.ShadowMode,
+						aEnv.LightColors
 					);
 
 					for (var I = 0; I < aData.Instances.Count; I++)
@@ -94,6 +95,7 @@ internal static partial class mVoxelThumbnails
 							I,
 							mVoxelEnvironment.Colors(Item, Asset.Voxels),
 							aCastShadow: Item.Light == null,
+							aSmoothing: aEnv.SmoothingEnabled,
 							aView: ObjectView(aEnv, Item.Yaw)
 						);
 					}
@@ -112,7 +114,7 @@ internal static partial class mVoxelThumbnails
 					);
 					
 					var Handle = this.TextureHandle(Texture);
-					Native.CopyPreview(Handle, V2(cSize), cBackground, !VoxelZoom);
+					Native.CopyPreview(Handle, V2(cSize), cBackground, !VoxelZoom, PixelFilter);
 					
 					return new()
 					{
@@ -131,7 +133,7 @@ internal static partial class mVoxelThumbnails
 				
 				State.Editor.RenderEnv = aEnv;
 				
-				if (Options.ShadowMode != tShadowMode.Off)
+				if (Options.ShadowMode != tShadowMode.Off && aEnv.HasDirectionalLight)
 				{
 					var Layout = GetShadowLayout(aMin, aMax, aEnv.LightDirection, Center);
 					if ((tInt64)Layout.Size.X * Layout.Size.Y > 16 * 1024 * 1024) { throw new NotSupportedException("Shadow preview exceeds the render budget; disable shadows for this area."); }
@@ -173,20 +175,7 @@ internal static partial class mVoxelThumbnails
 
 				if (Hi.X >= Lo.X)
 				{
-					var Span = Hi - Lo + V2(1);
-					var Scale = VoxelZoom ? 1 : MathF.Min((cSize - 16f) / Span.X, (cSize - 16f) / Span.Y);
-					var Draw = mV2.Max(V2(1), V2((tInt32)(Span.X * Scale), (tInt32)(Span.Y * Scale)));
-					var Offset = (V2(cSize) - Draw) / 2;
-
-					for (var Y = 0; Y < Draw.Y; Y++)
-					{
-						for (var X = 0; X < Draw.X; X++)
-						{
-							Pixels[(Y + Offset.Y) * cSize + X + Offset.X] = State.Pixels[
-								(Hi.Y - Y * Span.Y / Draw.Y) * Size.X + Lo.X + X * Span.X / Draw.X
-							];
-						}
-					}
+					this.FitPixels(State.Pixels, Size, Lo, Hi, Pixels, !VoxelZoom);
 				}
 
 				this.SetPixels(Texture, Pixels);

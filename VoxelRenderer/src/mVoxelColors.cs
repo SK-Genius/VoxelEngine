@@ -38,7 +38,7 @@ public static partial class mVoxelRenderer
 		public tColor First = RGB(4, 4, 4);
 		public tColor Second = RGB(0, 0, 0);
 		public tSmoothingMode SmoothMode;
-		// Compatibility with existing clients and the legacy VXX flag.
+		// Compatibility with clients using boolean smoothing.
 		public tBool Smoothing
 		{
 			get => SmoothMode != tSmoothingMode.Off;
@@ -61,6 +61,9 @@ public static partial class mVoxelRenderer
 
 	public static tCustomColors CustomColors(tColor[,,] aVoxels) => cCustomColors.GetValue(aVoxels, _ => new());
 
+	internal static void CopyCustomColors(tColor[,,] aSource, tColor[,,] aTarget) =>
+	cCustomColors.AddOrUpdate(aTarget, CustomColors(aSource).Copy());
+
 	public static void ShareCustomColors(tColor[,,] aSource, tColor[,,] aTarget)
 	{
 		if (ReferenceEquals(aSource, aTarget))
@@ -75,7 +78,7 @@ public static partial class mVoxelRenderer
 	public static tColor[,,] CloneVoxels(tColor[,,] aSource)
 	{
 		var Copy = (tColor[,,])aSource.Clone();
-		cCustomColors.Add(Copy, CustomColors(aSource).Copy());
+		CopyCustomColors(aSource, Copy);
 		return Copy;
 	}
 

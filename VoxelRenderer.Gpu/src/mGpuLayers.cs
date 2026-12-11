@@ -10,7 +10,7 @@ public static partial class mGpuResidentRenderer
 		private tV2 LastOutputSize;
 		// Full-resolution presentation keeps the 2x2 mask fixed in screen pixels,
 		// while the normal frame/picking grid keeps its existing camera mapping.
-		public void RenderLayers(tNat32 aTexture, tAsset aOriginal, tAsset? aSelected, tV2 aOutput, tV2 aView, tV2 aOrigin, tReal32 aZoom, tV3 aCenter, tInt32 aAxis, tInt32 aCoordinate, tCustomColors aColors)
+		public void RenderLayers(tNat32 aTexture, tAsset aOriginal, tAsset? aSelected, tV2 aOutput, tV2 aView, tV2 aOrigin, tReal32 aZoom, tV3 aCenter, tInt32 aAxis, tInt32 aCoordinate, tCustomColors aColors, tInt32 aBackground = -1)
 		{
 			IntPtr Fence;
 			
@@ -29,12 +29,15 @@ public static partial class mGpuResidentRenderer
 				var Program = this.Use("Layers");
 				this.SetCamera(Program);
 				this.V(Program, "blockSize", aOriginal.Size);
+				this.GL.Set(Program, "voxelSparse", aOriginal.BrickCount >= 0 ? 1 : 0);
+				this.GL.Set(Program, "layerSelectionSparse", aSelected is { BrickCount: >= 0 } ? 1 : 0);
 				this.V(Program, "layerCenter", aCenter);
 				this.V(Program, "layerOrigin", aOrigin);
 				this.V(Program, "layerOutput", aOutput);
 				this.V(Program, "layerView", aView);
 				this.GL.Set(Program, "layerZoomBits", BitConverter.SingleToInt32Bits(aZoom));
 				this.GL.Set(Program, "layerAxis", aAxis);
+				this.GL.Set(Program, "layerBackground", aBackground);
 				this.GL.Set(Program, "layerCoordinate", aCoordinate);
 				this.GL.Set(Program, "layerSelected", aSelected == null ? 0 : 1);
 				this.GL.Set(Program, "layerColors", aColors.First.Value | (aColors.Second.Value << 8));

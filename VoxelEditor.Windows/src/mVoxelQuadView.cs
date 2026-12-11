@@ -260,6 +260,31 @@ internal static class mVoxelQuadView
 		SynchronizeAxes(aState);
 	}
 
+	internal readonly record struct tViewSettings(tInt32 Direction, tInt32 Angle, tInt32 Scale, tInt32 Zoom, tReal32 ViewScale, mVoxelZoom.tZoomMode Mode);
+
+	internal static tViewSettings[]? CaptureViewSettings(tWindowState aState) =>
+	aState.QuadView.Initialized
+	? aState.QuadView.Panes.Select(P => new tViewSettings(P.Direction, P.Angle, P.Scale, P.Zoom, P.ViewScale, P.ZoomMode)).ToArray()
+	: null;
+
+	internal static void RestoreViewSettings(tWindowState aState, tViewSettings[]? aViews, tBool aPatternChanged)
+	{
+		if (aViews == null) { return; }
+
+		for (var I = 0; I < aViews.Length; I++)
+		{
+			var Pane = aState.QuadView.Panes[I];
+			var View = aViews[I];
+			CopyAxisView(View.Scale, View.Zoom, View.ViewScale, View.Mode, Pane.Center, Pane);
+
+			if (aPatternChanged)
+			{
+				Pane.Direction = View.Direction;
+				Pane.Angle = View.Angle;
+			}
+		}
+	}
+
 	internal static void PatternChanged(tWindowState aState, tInt32 aDirections, tInt32 aAngles)
 	{
 		if (!aState.QuadView.Initialized) { return; }
@@ -318,7 +343,7 @@ internal static class mVoxelQuadView
 		for (var I = 0; I < 4; I++)
 		{
 			var (Position, Size) = Bounds(Quad, I);
-			if (aX >= cSidebarWidth + Position.X && aY >= cTabHeight + Position.Y + Header && aX < cSidebarWidth + Position.X + Size.X && aY < cTabHeight + Position.Y + Size.Y) { Found = I; break; }
+			if (aX >= mVoxelEditorLayout.Left(aState) + Position.X && aY >= cTabHeight + Position.Y + Header && aX < mVoxelEditorLayout.Left(aState) + Position.X + Size.X && aY < cTabHeight + Position.Y + Size.Y) { Found = I; break; }
 		}
 		
 		var Locked = aState.Pointer.Kind != mVoxelPointer.tKind.None || aState.HeldScaling.HasValue;
@@ -330,14 +355,20 @@ internal static class mVoxelQuadView
 			RenderFrame(aState, aContext, aState.ViewportSize);
 		}
 		
-		aOrigin = Bounds(Quad, Quad.Active).Position + V2(cSidebarWidth, cTabHeight + Header);
+		aOrigin = Bounds(Quad, Quad.Active).Position + V2(mVoxelEditorLayout.Left(aState), cTabHeight + Header);
 		aSize = ContentSize(Quad, Quad.Active);
 		return Found == Quad.Active;
 	}
 
 	internal static void Render(tWindowState aState, mUIContext.tUIContext aContext, tV2 aExtent)
 	{
-		if (!Enabled(aState)) { RenderFrame(aState, aContext, aExtent); return; }
+		if (!Enabled(aState))
+		{
+			RenderFrame(aState, aContext, aExtent);
+			mVoxelPixelPresentation.Filter(aState, aContext, 4);
+			return;
+		}
+		
 		var Start = System.Diagnostics.Stopwatch.GetTimestamp();
 		var Quad = aState.QuadView;
 		var Active = Quad.Active;
@@ -351,16 +382,38 @@ internal static class mVoxelQuadView
 			aState.Editor.MousePos = Index == Active ? Mouse : V2(-1);
 			aState.ViewportSize = ContentSize(Quad, Index);
 			RenderFrame(aState, aContext, aState.ViewportSize);
+			mVoxelPixelPresentation.Filter(aState, aContext, Index);
 			if (Index != Active) { Store(aState, false); }
 		}
 		
 		aState.RenderMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(Start).TotalMilliseconds;
 	}
 
+	internal static void FrameAll(tWindowState S)
+	{
+		if (!S.QuadView.Initialized) { return; }
+		var Active = S.QuadView.Active;
+		Store(S);
+		
+		for (var I = 0; I < 4; I++)
+		{
+			Load(S, I);
+			S.ViewportSize = ContentSize(S.QuadView, I);
+			LockCamera(S);
+			mVoxelNavigation.Frame(S, true);
+			Store(S, false);
+		}
+		
+		var Fit = S.QuadView.Panes.Take(3).MinBy(P => P.Scale * P.Zoom * P.ViewScale)!;
+		foreach (var Pane in S.QuadView.Panes.Take(3)) { CopyAxisView(Fit.Scale, Fit.Zoom, Fit.ViewScale, Fit.ZoomMode, Fit.Center, Pane); }
+		Load(S, Active);
+		S.ViewportSize = ContentSize(S.QuadView, Active);
+	}
+
 	internal static void Draw(mRef.tRef<tUIPanel> aRoot, tWindowState aState, tV2 aExtent)
 	{
 		var Root = aRoot.RequireOpenPanel();
-		using var View = new mRef.tRef<tUIPanel>(Root with { Draw = new((cSidebarWidth, cTabHeight), (aExtent.X, aExtent.Y), new("viewport"), []), IsRoot = false, Size = default });
+		using var View = new mRef.tRef<tUIPanel>(Root with { Draw = new((mVoxelEditorLayout.Left(aState), cTabHeight), (aExtent.X, aExtent.Y), new("viewport"), [new mUICommands.tFillRect(default, (aExtent.X, aExtent.Y), new((tNat8)aState.Settings.BackgroundColor.X, (tNat8)aState.Settings.BackgroundColor.Y, (tNat8)aState.Settings.BackgroundColor.Z))]), IsRoot = false, Size = default });
 		var Metrics = mVoxelMetrics.Read(aState.File.AssetsDirectory);
 		
 		for (var I = 0; I < 4; I++)
@@ -369,15 +422,15 @@ internal static class mVoxelQuadView
 			var Current = I == aState.QuadView.Active;
 			var Pane = aState.QuadView.Panes[I];
 			var Canvas = Current ? aState.Editor.Canvas : Pane.Canvas;
-			var Texture = Current ? aState.Texture : Pane.Texture;
+			var Texture = aState.FilteredViews[I].Visible(Current ? aState.Texture : Pane.Texture);
 			var Zoom = Current ? aState.DisplayZoom : Pane.Zoom * Pane.ViewScale * Pane.Step;
 			var W = Canvas.Size.X * Zoom;
 			var H = Canvas.Size.Y * Zoom;
-			if (I < 3 && aState.QuadView.Layers.Enabled) { W = Size.X; H = Size.Y - Header; }
+			if (I < 3 && aState.Procedural.Draft == null && aState.QuadView.Layers.Enabled) { W = Size.X; H = Size.Y - Header; }
 			var Camera = Current ? aState.Editor.RenderEnv.Camera : Pane.Camera;
 			var Center = Current ? aState.Editor.ViewCenter : Pane.Center;
 			var ContentSize = V2(Size.X, Math.Max(1, Size.Y - Header));
-			View.Set(mUI.AddElementDraw(View.RequireOpenPanel(), new((Position.X, Position.Y + Header), (ContentSize.X, ContentSize.Y), new("voxel-view-" + I), [new mUICommands.tDrawTexture(((Size.X - W) / 2, (Size.Y - Header - H) / 2), (W, H), Texture, FlipVertical: true), ..mVoxelAxisGrid.Overlay(I, Camera, Canvas.Size, Zoom, ContentSize, Center, aState.Editor.TargetBlock.GetSize(), Metrics), ..mVoxelSelection.Overlay(aState, Camera, Canvas.Size, Zoom, ContentSize, Center), ..mVoxelLayers.Overlay(aState, I, Camera, Canvas.Size, Zoom, ContentSize, Center)])));
+			View.Set(mUI.AddElementDraw(View.RequireOpenPanel(), new((Position.X, Position.Y + Header), (ContentSize.X, ContentSize.Y), new("voxel-view-" + I), [new mUICommands.tDrawTexture(((Size.X - W) / 2, (Size.Y - Header - H) / 2), (W, H), Texture, FlipVertical: true), ..mVoxelAxisGrid.Overlay(I, Camera, Canvas.Size, Zoom, ContentSize, Center, aState.Editor.TargetBlock.GetSize(), Metrics, aState.Settings.GridColor), ..mVoxelSelection.Overlay(aState, Camera, Canvas.Size, Zoom, ContentSize, Center, I), ..mVoxelMeshGizmo.Overlay(aState, Camera, Canvas.Size, Zoom, ContentSize, Center, I), ..mVoxelShapeGizmo.Overlay(aState, Camera, Canvas.Size, Zoom, ContentSize, Center, I), ..mVoxelLayers.Overlay(aState, I, Camera, Canvas.Size, Zoom, ContentSize, Center)])));
 			var Parent = View.RequireOpenPanel();
 			using var Title = new mRef.tRef<tUIPanel>(Parent with { Draw = new((Position.X, Position.Y), (Size.X, Header), new("voxel-view-title-" + I), [new mUICommands.tFillRect(default, (Size.X, Header), Current ? new(25, 102, 145) : new(35, 46, 57))]), IsRoot = false, Size = default });
 			

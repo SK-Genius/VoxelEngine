@@ -16,6 +16,7 @@ internal static partial class mVoxelSceneEditor
 	private static tBlock WithView(tSceneState aScene, mVoxelEnvironment.tInstance aItem, tBlock aBlock)
 	{
 		aBlock.View = View(aScene, aItem);
+		aBlock.Smoothing &= aScene.ViewEnvironment.SmoothingEnabled;
 		return aBlock;
 	}
 
@@ -77,6 +78,7 @@ internal static partial class mVoxelSceneEditor
 			GridStep = aData.GridStep,
 			RoomHeight = aData.RoomHeight,
 			StoreyHeight = aData.StoreyHeight,
+			Lighting = aData.Lighting,
 		};
 		
 		foreach (var Part in RenderInstances(Scene))
@@ -125,8 +127,8 @@ internal static partial class mVoxelSceneEditor
 			a => a with { MinSpacing = 4 },
 			Row =>
 			{
-				if (mVoxelChrome.Button(Row, aState, "scene-yaw-left", mVoxelIcons.tIcon.Left, "Rotate Z left", "Rotate Z left | Ctrl+Shift+Left | Rotate tool: Shift+drag", aCaption: $"-{Step:0.##}")) { RotateView(aState, -1); }
-				if (mVoxelChrome.Button(Row, aState, "scene-yaw-right", mVoxelIcons.tIcon.Right, "Rotate Z right", "Rotate Z right | Ctrl+Shift+Right | Rotate tool: Shift+drag", aCaption: $"+{Step:0.##}")) { RotateView(aState, 1); }
+				if (mVoxelChrome.Button(Row, aState, "scene-yaw-left", mVoxelIcons.tIcon.RotateLeft, "Rotate Z left", "Rotate Z left | Ctrl+Shift+Left | Rotate tool: Shift+drag", aCaption: $"-{Step:0.##}")) { RotateView(aState, -1); }
+				if (mVoxelChrome.Button(Row, aState, "scene-yaw-right", mVoxelIcons.tIcon.RotateRight, "Rotate Z right", "Rotate Z right | Ctrl+Shift+Right | Rotate tool: Shift+drag", aCaption: $"+{Step:0.##}")) { RotateView(aState, 1); }
 				if (mVoxelChrome.Button(Row, aState, "scene-yaw-reset", mVoxelIcons.tIcon.Reset, "Reset Z rotation", "Reset Z rotation to 0 degrees")) { RotateView(aState, 0); }
 			}
 		);

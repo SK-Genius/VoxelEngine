@@ -193,6 +193,7 @@ internal static partial class mVoxelSceneEditor
 			Hash.Add(Item.AssetIndex);
 			Hash.Add(mVoxelEnvironment.Orientation(Item));
 			Hash.Add(Item.Yaw);
+			Hash.Add(Item.Frame);
 			foreach (var C in Item.Position) { Hash.Add(C); }
 			Hash.Add(Item.CustomColor1);
 			Hash.Add(Item.CustomColor2);

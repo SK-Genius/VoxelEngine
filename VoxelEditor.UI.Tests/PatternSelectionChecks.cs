@@ -58,7 +58,7 @@ internal static class PatternSelectionChecks
 						}
 					}
 					
-					var PathName = Path.Combine(Folder, "fixture_Test.vxx");
+					var PathName = Path.Combine(Folder, "fixture_Test.van");
 					mVoxelSprite.Save(PathName, Source);
 					
 					using var State = new tWindowState

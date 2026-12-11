@@ -56,7 +56,31 @@ internal static class Program
 					
 					aState.Initialized = true;
 
-					if (aArguments.Contains("--scene-axis-checks"))
+					if (aArguments.Contains("--view-color-checks"))
+					{
+						Checks += ViewColorChecks.Run(aContext);
+					}
+					else if (aArguments.Contains("--procedural-checks"))
+					{
+						Checks += ProceduralChecks.Run(aContext, ScreenshotDirectory);
+					}
+					else if (aArguments.Contains("--input-settings-checks"))
+					{
+						Checks += InputSettingsChecks.Run(aContext);
+					}
+					else if (aArguments.Contains("--mouse-binding-checks"))
+					{
+						Checks += MouseBindingChecks.Run(aContext);
+					}
+					else if (aArguments.Contains("--ui-concept-checks"))
+					{
+						Checks += UiConceptChecks.Run(aContext, ScreenshotDirectory);
+					}
+					else if (aArguments.Contains("--animation-checks"))
+					{
+						Checks += AnimationChecks.Run(aContext, ScreenshotDirectory);
+					}
+					else if (aArguments.Contains("--scene-axis-checks"))
 					{
 						Checks += SceneAxisChecks.Run(aContext, ScreenshotDirectory, aArguments.Contains("--axis-report") ? aArguments[Array.IndexOf(aArguments, "--axis-report") + 1] : null);
 					}
@@ -112,6 +136,14 @@ internal static class Program
 					{
 						Checks += ReferenceChecks.Reported(aContext, aArguments[Array.IndexOf(aArguments, "--reference-report-checks") + 1], ScreenshotDirectory);
 					}
+					else if (aArguments.Contains("--mesh-import-checks"))
+					{
+						Checks += MeshImportChecks.Run(aContext, ScreenshotDirectory);
+					}
+					else if (aArguments.Contains("--selection-transform-checks"))
+					{
+						Checks += SelectionTransformChecks.Run(aContext, ScreenshotDirectory);
+					}
 					else if (aArguments.Contains("--voxel-selection-checks"))
 					{
 						Checks += VoxelSelectionChecks.Run(aContext, ScreenshotDirectory);
@@ -139,6 +171,7 @@ internal static class Program
 					else if (aArguments.Contains("--settings-persistence-checks"))
 					{
 						Checks += SettingsPersistenceChecks.Run(aContext);
+						Checks += InputSettingsChecks.Run(aContext);
 					}
 					else if (aArguments.Contains("--reported-settings-checks"))
 					{
@@ -225,6 +258,10 @@ internal static class Program
 					{
 						Checks += ZoomParityChecks.Run(aContext);
 					}
+					else if (aArguments.Contains("--pixel-upscale-checks"))
+					{
+						Checks += PixelUpscaleChecks.Run(aContext);
+					}
 					else if (aArguments.Contains("--pattern-selection-checks"))
 					{
 						Checks += PatternSelectionChecks.Run(aContext, ScreenshotDirectory);
@@ -232,6 +269,10 @@ internal static class Program
 					else if (aArguments.Contains("--material-checks"))
 					{
 						Checks += MaterialChecks.Run(aContext, ScreenshotDirectory);
+					}
+					else if (aArguments.Contains("--surface-paint-checks"))
+					{
+						Checks += SurfacePaintChecks.Run(aContext);
 					}
 					else if (aArguments.Contains("--paint-checks"))
 					{
@@ -409,15 +450,7 @@ internal static class Program
 
 		tNat8[] Colors() => aState.Editor.TargetBlock.Cast<tColor>().Select(_ => _.Value).ToArray();
 
-		tV2 ViewportSize()
-		{
-			SDL.GetCurrentRenderOutputSize(aContext.Renderer, out var Width, out var Height);
-			
-			return V2(
-				(tInt32)(Width / aContext.Scale) - cSidebarWidth - (aState.Scene != null ? cAssetDockWidth : 0),
-				(tInt32)(Height / aContext.Scale) - cTabHeight - mVoxelTools.Height(aState)
-			);
-		}
+		tV2 ViewportSize() => mVoxelEditorLayout.Viewport(aState);
 
 		foreach (var Gpu in new[] { false, true })
 		{
@@ -687,6 +720,7 @@ internal static class Program
 		Checks += SmoothingModeChecks.Run(aContext);
 		Console.WriteLine("UI zoom parity checks");
 		Checks += ZoomParityChecks.Run(aContext);
+		Checks += PixelUpscaleChecks.Run(aContext);
 		Console.WriteLine("UI pattern selection checks");
 		Checks += PatternSelectionChecks.Run(aContext, ScreenshotDirectory);
 		Console.WriteLine("UI resident transfer checks");

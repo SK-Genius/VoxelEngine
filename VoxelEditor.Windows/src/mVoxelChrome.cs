@@ -9,10 +9,13 @@ using static mVoxelIcons;
 
 internal static class mVoxelChrome
 {
-	internal const tInt32 StatusHeight = 28;
+	internal const tInt32 StatusHeight = 64;
 	internal sealed class tState
 	{
 		internal readonly Dictionary<tUIId, tText> Hints = new();
+		internal readonly Dictionary<tUIId, mVoxelToolCatalog.tTool> ToolButtons = new();
+		internal tUIId? ToolPress;
+		internal tNat8 ToolButton;
 		internal tText Message = "";
 	}
 
@@ -71,6 +74,7 @@ internal static class mVoxelChrome
 	internal static void BeginFrame(tWindowState aState)
 	{
 		aState.Chrome.Hints.Clear();
+		aState.Chrome.ToolButtons.Clear();
 		
 		foreach (
 			var (Id, Text) in new[]
@@ -88,6 +92,14 @@ internal static class mVoxelChrome
 				("file-rename", "Edit the asset name and tags; keep its stable ID"),
 				("layer-choose", "Choose edit planes | Choose planes tool: click an axis view"),
 				("layer-value-width", "Brush width | Odd numbers from 1 to 33 voxels"),
+				("layer-value-0", "Plane X | Enter: apply | Esc: discard"),
+				("layer-value-1", "Plane Y | Enter: apply | Esc: discard"),
+				("layer-value-2", "Plane Z | Enter: apply | Esc: discard"),
+				("animation-fps", "Frames per second | Enter: apply | Esc: discard"),
+				("animation-reference", "Base frame offset | 0 = empty | Enter: apply | Esc: discard"),
+				("library-new-tag", "New tag | Enter: add | Esc: discard"),
+				("settings-folder", "Default asset folder | Enter: apply | Esc: discard"),
+				("settings-edge", "Default edge length | Enter: apply | Esc: discard"),
 				("color-transparent", "Toggle transparency of the selected paint color"),
 				("reference-add", "Add a visible reference for this open document; references are not saved"),
 			}
@@ -98,6 +110,11 @@ internal static class mVoxelChrome
 	{
 		if (S.WorkspaceTab == mVoxelWorkspace.tTab.Library) { return "Library | Open a scene or drag an item into the editor"; }
 		if (S.WorkspaceTab == mVoxelWorkspace.tTab.Settings) { return "Settings | Display profiles and workspace preferences"; }
+		if (S.Pointer.Kind != mVoxelPointer.tKind.None) { return mVoxelMouseTools.Name(S) + " | Enter: apply gesture | Esc: cancel gesture"; }
+		if (S.Procedural.Draft != null) { return "Shape draft | Drag to resize or move | Enter: apply | Esc: discard"; }
+		if (S.MeshImport is { Job: not null }) { return "Mesh import | Esc: stop voxelization"; }
+		if (S.MeshImport != null) { return "Mesh draft | Drag to transform | Enter: voxelize | Esc: discard"; }
+		if (S.Selection.Masks.Count > 0) { return "Plane masks | Enter: apply | Esc: discard"; }
 		return mVoxelMouseTools.Hint(S);
 	}
 
@@ -131,7 +148,7 @@ internal static class mVoxelChrome
 		Visit(Root.Draw, 0, 0, 0, 0, Root.Draw.Size.X, Root.Draw.Size.Y);
 		var OverCanvas = Root.State.ElementRectsPrev.TryGetValue(new("viewport"), out var View) && View.Contains(Mouse);
 		var Message = Hover ?? (OverCanvas ? null : Focus) ?? DefaultHint(aState);
-		if (aState.File.Dialog != mVoxelEditorFiles.tDialog.None) { Message = aState.File.Error.Length > 0 ? aState.File.Error : "Dialog | Enter confirms | Esc cancels"; }
+		if (aState.File.Dialog != mVoxelEditorFiles.tDialog.None) { Message = aState.File.Error.Length > 0 ? aState.File.Error : Hover ?? Focus ?? "Tab: move focus | Esc: cancel"; }
 		aState.Chrome.Message = Message;
 		var Width = Root.Draw.Size.X;
 		var DetailWidth = aState.WorkspaceTab == mVoxelWorkspace.tTab.Document ? MathF.Min(260, Width * .28f) : 0;
@@ -148,10 +165,10 @@ internal static class mVoxelChrome
 					(Width, StatusHeight),
 					new("editor-status"),
 					[
-						new mUICommands.tFillRect(default, (Width, StatusHeight), new(18, 23, 29)),
+						new mUICommands.tFillRect((0, aState.WorkspaceTab == mVoxelWorkspace.tTab.Document ? 34 : 0), (Width, aState.WorkspaceTab == mVoxelWorkspace.tTab.Document ? StatusHeight - 34 : StatusHeight), new(18, 23, 29)),
 						new mUICommands.tFillRect(default, (Width, 1), new(48, 61, 73)),
-						new mUICommands.tDrawText((12, (StatusHeight - FontHeight) / 2), (Width - DetailWidth - 24, FontHeight), Style.Ellipsize(Message, Width - DetailWidth - 24), new(190, 205, 217), Font: Style.Font),
-						new mUICommands.tDrawText((Width - DetailWidth, (StatusHeight - FontHeight) / 2), (MathF.Max(0, DetailWidth - 10), FontHeight), Style.Ellipsize(Details, MathF.Max(0, DetailWidth - 10)), new(130, 152, 171), Font: Style.Font),
+						new mUICommands.tDrawText((12, 34 + (StatusHeight - 34 - FontHeight) / 2), (Width - DetailWidth - 24, FontHeight), Style.Ellipsize(Message, Width - DetailWidth - 24), new(190, 205, 217), Font: Style.Font),
+						new mUICommands.tDrawText((Width - DetailWidth, 34 + (StatusHeight - 34 - FontHeight) / 2), (MathF.Max(0, DetailWidth - 10), FontHeight), Style.Ellipsize(Details, MathF.Max(0, DetailWidth - 10)), new(130, 152, 171), Font: Style.Font),
 					],
 					mUIAutomationShared.tNode.TextNode with { Id = new("editor-status"), Text = Message + " | " + Details }
 				)

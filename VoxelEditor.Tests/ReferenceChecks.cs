@@ -16,7 +16,7 @@ internal static class ReferenceChecks
 		{
 			var Source = mVoxelSprite.Create(8);
 			Source[4, 4, 4] = RGB(4, 1, 2);
-			var PathName = Path.Combine(Folder, "ref_Kopf.vxx");
+			var PathName = Path.Combine(Folder, "ref_Kopf.van");
 			mVoxelSprite.Save(PathName, Source);
 			var Bytes = File.ReadAllBytes(PathName);
 			var GroupPath = Path.Combine(Folder, "grp_Kopfgruppe.vgrp");

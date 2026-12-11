@@ -25,7 +25,7 @@ internal static class AxisSyncChecks
 			for (var Y = 18; Y <= 28; Y++)
 			for (var Z = 6; Z <= 42; Z++) { Source[X, Y, Z] = RGB((tNat8)(X % 3 + 1), (tNat8)(Y % 3 + 1), (tNat8)(Z % 3 + 1)); }
 			
-			var PathName = Path.Combine(Folder, "sync_Turm.vxx");
+			var PathName = Path.Combine(Folder, "sync_Turm.van");
 			mVoxelSprite.Save(PathName, Source);
 			
 			foreach (var Native in new[] { false, true })
@@ -37,6 +37,7 @@ internal static class AxisSyncChecks
 				State.Settings.QuadView = true;
 				State.Editor.MousePos = V2(-1);
 				State.Editor.Shadow.Mode = tShadowMode.Off;
+				mVoxelMouseTools.Select(State, mVoxelMouseTools.tMode.Pan);
 				if (Native) { ToggleRenderer(State); }
 				void Draw() { mVoxelEditorUI.Draw(State, aContext, mUIInput.tSnapshot.Empty); NativeCapture.Read(State); }
 				void Activate(tInt32 Index) { State.Mouse = null; State.Editor.MousePos = V2(-1); mVoxelQuadView.Activate(State, Index); Draw(); }

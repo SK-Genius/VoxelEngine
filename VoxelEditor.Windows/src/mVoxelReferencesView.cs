@@ -28,10 +28,11 @@ internal static partial class mVoxelReferencesView
 		internal tReal32 ScrollMax;
 		internal tInt64 LastRefresh;
 	}
-	internal static tBool Available(tWindowState aState) => aState.WorkspaceTab == mVoxelWorkspace.tTab.Document && mVoxelEditorCommands.IsVoxelItem(aState);
+	internal static tBool Available(tWindowState aState) => aState.WorkspaceTab == mVoxelWorkspace.tTab.Document && aState.MeshImport == null && mVoxelEditorCommands.IsVoxelItem(aState);
 	internal static void Open(tWindowState aState)
 	{
 		aState.References.ShowDock = true;
+		mVoxelPanels.Select(aState, mVoxelPanels.tPanel.Assets);
 		aState.References.ShowList = false;
 		aState.ShowAssets = true;
 		aState.Dock.Inspector = false;
@@ -80,7 +81,7 @@ internal static partial class mVoxelReferencesView
 		Try(aState, () => { var Current = State.Session.Selected().FirstOrDefault()?.Position ?? V3(); State.Session.Translate(V3(X, Y, Z) - Current); Sync(aState); });
 	}
 	private static mVoxelReferences.tReference[] Visible(tWindowState aState) => Available(aState) && aState.Editor.DebugRenderMode == tDebugRenderMode.None
-	? aState.References.Session.Items.Where(R => R.Alpha > 0).ToArray() : [];
+	? aState.References.Session.Items.Where(R => R.Alpha > 0).Concat(mVoxelAnimationEditor.Ghosts(aState)).ToArray() : [];
 
 	internal static tInt32 PrepareGpu(tWindowState aState, mGpuResidentRenderer.tRenderer aRenderer, tV2 aSize)
 	{
@@ -94,11 +95,11 @@ internal static partial class mVoxelReferencesView
 			{
 				var Asset = aRenderer.GetAsset(Part.Node.Voxels!, Part.Node.Modified);
 				var Item = Part.Item;
-				aRenderer.Queue(Asset, mVoxelEnvironment.Orientation(Item), V3(Item.Position[0], Item.Position[1], Item.Position[2]) - aState.Editor.ViewCenter, 0, mVoxelEnvironment.Colors(Item, Part.Node.Voxels!), aSmoothing: true);
+				aRenderer.Queue(Asset, mVoxelEnvironment.Orientation(Item), V3(Item.Position[0], Item.Position[1], Item.Position[2]) - aState.Editor.ViewCenter, 0, mVoxelEnvironment.Colors(Item, Part.Node.Voxels!), aSmoothing: aState.Editor.RenderEnv.SmoothingEnabled);
 			}
 			
 			aRenderer.Render(0, tDebugRenderMode.None, false, aState.Editor.ViewCenter, 0, false);
-			aRenderer.StoreReferenceLayer(I, Layers.Length, Layers[I].Alpha);
+			aRenderer.StoreReferenceLayer(I, Layers.Length, Layers[I].Alpha, Layers[I].Tint);
 		}
 		
 		return Layers.Length;
@@ -109,7 +110,7 @@ internal static partial class mVoxelReferencesView
 		var References = Visible(aState);
 		if (References.Length == 0) { return; }
 		var Size = aState.Editor.Canvas.Size;
-		var Layers = new List<(tSprite Canvas, tInt32[] Pixels, tInt32 Alpha)>();
+		var Layers = new List<(tSprite Canvas, tInt32[] Pixels, tInt32 Alpha, tV3 Tint)>();
 		
 		foreach (var Reference in References)
 		{
@@ -132,6 +133,7 @@ internal static partial class mVoxelReferencesView
 				var Render = mVoxelSceneEditor.RenderBlock(Linked, mVoxelEnvironment.Orientation(Part.Item));
 				var Block = Render.Block;
 				Block.CustomColors = mVoxelEnvironment.Colors(Part.Item, Linked.Voxels);
+				Block.Smoothing &= Env.SmoothingEnabled;
 				Items.Add((V3(Part.Item.Position[0], Part.Item.Position[1], Part.Item.Position[2]) + Render.Center - aState.Editor.ViewCenter, Block));
 			}
 			
@@ -143,7 +145,7 @@ internal static partial class mVoxelReferencesView
 			try { Env._RenderToBuffer(Canvas, Shadow, Pin.AddrOfPinnedObject(), Size, tDebugRenderMode.None); }
 			finally { Pin.Free(); }
 			
-			Layers.Add((Canvas, Pixels, Reference.Alpha / 25));
+			Layers.Add((Canvas, Pixels, Reference.Alpha / 25, Reference.Tint));
 		}
 		
 		var Mouse = aState.Editor.MousePos;
@@ -180,6 +182,7 @@ internal static partial class mVoxelReferencesView
 				if (N < 0) { break; }
 				var Packed = (tNat32)(N == Layers.Count ? aState.Pixels[I] : Layers[N].Pixels[I]);
 				var Color = V3((tInt32)((Packed >> 16) & 255), (tInt32)((Packed >> 8) & 255), (tInt32)(Packed & 255));
+				if (N != Layers.Count) { Color = Color * Layers[N].Tint / 255; }
 				var A = N == Layers.Count ? 4 : Layers[N].Alpha;
 				if (N == Layers.Count && aSelected != null && !aSelected[I]) { A = 1; Color = mV3.Max(V3(), mV3.Min(V3(255), Color * 4 - V3(765))); }
 				C = (Color * A + C * (4 - A)) / 4;

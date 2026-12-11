@@ -350,18 +350,8 @@ public static partial class mVoxelRenderer_HotReload
 				{
 					pDesDeep = (tInt16)SrcDeep;
 					
-					aDes.Color[DesX, DesY] =
-					aSrc.ColorMix != null
-					? mSpriteSmoothing.NearestColor(
-						mSpriteSmoothing.PixelRgb(aSrc, SrcX, SrcY, aColors),
-						Color.IsTransparent()
-					)
-					: ResolveColor(Color, aColors);
-					
-					aDes.Rgb[DesX, DesY] =
-					aSrc.ColorMix != null
-					? mSpriteSmoothing.Encode(mSpriteSmoothing.PixelRgb(aSrc, SrcX, SrcY, aColors))
-					: aSrc.Rgb[SrcX, SrcY];
+					aDes.Color[DesX, DesY] = ResolveColor(Color, aColors);
+					aDes.Rgb[DesX, DesY] = aSrc.Rgb[SrcX, SrcY];
 					
 					aDes.Normal[DesX, DesY] = aSrc.Normal[SrcX, SrcY];
 					aDes.PosBits[DesX, DesY] = aBitsMap[aSrc.PosBits[SrcX, SrcY]];
@@ -437,7 +427,7 @@ public static partial class mVoxelRenderer_HotReload
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static tInt16 GetShadowDistance(this tShadow aShadow, tV3 aLightDirection, tV3 aWorldPos)
 	{
-		if (aShadow.Mode == tShadowMode.Off)
+		if (aShadow.Mode == tShadowMode.Off || aShadow.Size == V2())
 		{
 			return tInt16.MaxValue;
 		}
@@ -462,7 +452,7 @@ public static partial class mVoxelRenderer_HotReload
 		public tInt32 V;
 		public tV3 WorldPos;
 		public tV3 Normal;
-		public tInt32 H;
+		public tV3 Irradiance;
 		public tSprite Sprite;
 	}
 
@@ -475,7 +465,7 @@ public static partial class mVoxelRenderer_HotReload
 			tDebugRenderMode.None,
 			(tShaderInput a) =>
 			{
-				var C = mSpriteSmoothing.PixelRgb(a.Sprite, a.U, a.V) * a.H >> 8;
+				var C = mSpriteSmoothing.PixelRgb(a.Sprite, a.U, a.V) * a.Irradiance / tLightColors.cIrradianceScale;
 
 				return (tNat32)(
 					(0xFF << 24)
@@ -563,6 +553,7 @@ public static partial class mVoxelRenderer_HotReload
 	{
 		var Camera = aEnv.Camera;
 		var Light = aEnv.LightDirection;
+		var Colors = aEnv.LightColors;
 		var Max = Min(aSprite.Color.GetSize(), aBufferSize);
 		var DepthOutlineThreshold = aEnv.DepthOutlineThreshold;
 		var DepthOutlineRadius = aEnv.DepthOutlineRadius256;
@@ -584,7 +575,7 @@ public static partial class mVoxelRenderer_HotReload
 		void Shade(tInt32 _, tV2 aMin, tV2 aMax)
 		{
 			var Soft =
-			aShadow.Mode == tShadowMode.Soft
+			aShadow.Mode == tShadowMode.Soft && aShadow.Size != V2()
 			&& aDebugRenderMode is tDebugRenderMode.None or tDebugRenderMode.Lightmap;
 			
 			var Coverage = Soft ? new Dictionary<(tInt32 X, tInt32 Y, tInt32 Z, tInt32 Normal), tInt32>() : null;
@@ -617,27 +608,9 @@ public static partial class mVoxelRenderer_HotReload
 					? tInt16.MaxValue
 					: aShadow.GetShadowDistance(Light, WorldPos + Normal.Sign());
 
-					var H = 0;
+					var Direct = ShadowDistance < 0 ? 0 : mMath.Max(0, (Normal * Light * V3(1, 1, -1)).Sum()) / 9;
 
-					if (ShadowDistance < 0)
-					{
-						H = 50;
-					}
-					else
-					{
-						var S = (Normal * Light * V3(1, 1, -1)).Sum();
-
-						if (S <= 0)
-						{
-							H = 50;
-						}
-						else
-						{
-							H = 50 + (tInt32)(S / 9);
-						}
-					}
-
-					if (Soft && H > 50)
+					if (Soft && Direct > 0)
 					{
 						var Encoded = aSprite.Normal[U, V];
 						var Key = (WorldPos.X, WorldPos.Y, WorldPos.Z, (tNat8)Encoded.U | ((tNat8)Encoded.V << 8));
@@ -648,16 +621,17 @@ public static partial class mVoxelRenderer_HotReload
 							Coverage.Add(Key, Count);
 						}
 
-						H = 50 + (H - 50) * (9 - Count) / 9;
+						Direct = Direct * (9 - Count) / 9;
 					}
 
-					ShaderInput.H = H;
+					var Irradiance = Colors.ScaledIrradiance(Direct);
+					ShaderInput.Irradiance = Irradiance;
 
 					*XPtr = Shader(ShaderInput);
 					
-					if (aDebugRenderMode == tDebugRenderMode.Lightmap)
+					if (aDebugRenderMode == tDebugRenderMode.Lightmap && PointLighting == null)
 					{
-						*XPtr = mPointLighting.Color(V3(255), new System.Numerics.Vector3(H / 256f));
+						*XPtr = mPointLighting.Color(V3(255), mPointLighting.Vector(Irradiance) / tLightColors.cIrradianceScale);
 					}
 
 					if (PointLighting != null)
@@ -665,7 +639,7 @@ public static partial class mVoxelRenderer_HotReload
 						var Position = WorldPos + PointLighting.Center;
 						
 						var Illumination =
-						new System.Numerics.Vector3(H / 256f)
+						mPointLighting.Vector(Irradiance) / tLightColors.cIrradianceScale
 						+ PointLighting.Irradiance(Camera, aSprite, Position, Normal);
 						
 						PointLighting.Map[V * aSprite.Size.X + U] = Illumination;
@@ -682,7 +656,7 @@ public static partial class mVoxelRenderer_HotReload
 						DepthOutlineThreshold > 0 && aDebugRenderMode == tDebugRenderMode.None && PointLighting?.ShowMap != true
 					)
 					{
-						var OutlineCoverage = mDepthOutlines.Coverage256(aSprite, U, V, DepthOutlineThreshold, DepthOutlineRadius, DepthOutlineCursor);
+						var OutlineCoverage = mDepthOutlines.Coverage256(aSprite, U, V, DepthOutlineThreshold, DepthOutlineRadius, Camera, DepthOutlineCursor);
 						*XPtr = mDepthOutlines.Darken(*XPtr, OutlineCoverage);
 					}
 					

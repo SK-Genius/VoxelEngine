@@ -24,7 +24,7 @@ internal static class UndoChecks
 			{
 				var Folder = Path.Combine(Scratch, Gpu ? "GPU" : "CPU");
 				Directory.CreateDirectory(Folder);
-				mVoxelSprite.Save(Path.Combine(Folder, "small_Empty[test].vxx"), mVoxelSprite.Create(8));
+				mVoxelSprite.Save(Path.Combine(Folder, "small_Empty[test].van"), mVoxelSprite.Create(8));
 				var Solid = mVoxelSprite.Create(32);
 				
 				for (var X = 0; X < 8; X += 1)
@@ -38,7 +38,7 @@ internal static class UndoChecks
 					}
 				}
 				
-				mVoxelSprite.Save(Path.Combine(Folder, "cube_Solid[test].vxx"), Solid);
+				mVoxelSprite.Save(Path.Combine(Folder, "cube_Solid[test].van"), Solid);
 				
 				var Fixture = new mVoxelEnvironment.tEnvironment
 				{
@@ -189,7 +189,7 @@ internal static class UndoChecks
 					Check(State.Editor.RenderEnv.Renderer != null, "Undo checks require OpenGL.");
 				}
 				
-				Open("small_Empty[test].vxx");
+				Open("small_Empty[test].van");
 				var VoxelTab = State.ActiveDocument;
 				Invoke("edit-undo");
 				Invoke("edit-redo");
@@ -506,11 +506,11 @@ internal static class UndoChecks
 				
 				Check(
 					State.Editor.TargetBlock.GetLength(0) == 128 && Voxels().All(a => a == 0) && State.History.CanRedo,
-					"Undo on a .vxx sprite changed its dimensions or lost its data."
+					"Undo on a .van sprite changed its dimensions or lost its data."
 				);
 				
 				Invoke("edit-redo");
-				Check(Voxels().SequenceEqual(Large), "Redo on a .vxx sprite did not restore its voxel data.");
+				Check(Voxels().SequenceEqual(Large), "Redo on a .van sprite did not restore its voxel data.");
 				
 				for (var I = 0; I < 32; I++)
 				{

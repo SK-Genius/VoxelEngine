@@ -1,0 +1,4 @@
+LIBRARY VoxelExplorer
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

@@ -14,7 +14,10 @@ public static partial class mVoxelGroups
 	
 	public static tBool IsItem(tText aPath) => IsGroup(aPath) || mVoxelSprite.IsFile(aPath);
 	
-	public sealed record tNode(mVoxelAssets.tAsset Asset, tInt64 Modified, tInt64 Length, tColor[,,]? Voxels, tEnvironment? Group);
+	public sealed record tNode(mVoxelAssets.tAsset Asset, tInt64 Modified, tInt64 Length, tColor[,,]? Voxels, tEnvironment? Group)
+	{
+		public mVoxelAnimation.tClip? Animation { get; init; }
+	}
 	public sealed record tLeaf(tText? Id, tInstance Item, tInt32 Owner)
 	{
 		public tText Path { get; init; } = "";
@@ -110,13 +113,15 @@ public static partial class mVoxelGroups
 					|| Node.Modified != File.LastWriteTimeUtc.Ticks || Node.Length != File.Length
 				)
 				{
+					var Animation = Asset.IsGroup ? null : mVoxelAnimation.Load(Asset.Path);
+					
 					Node = new(
 						Asset,
 						File.LastWriteTimeUtc.Ticks,
 						File.Length,
-						Asset.IsGroup ? null : mVoxelSprite.Load(Asset.Path),
+						Animation?.Frames[0].Voxels,
 						Asset.IsGroup ? mVoxelEnvironment.Load(Asset.Path) : null
-					);
+					) { Animation = Animation };
 					
 					this.Nodes[aId] = Node;
 				}
@@ -226,6 +231,7 @@ public static partial class mVoxelGroups
 				RoomHeight = aData.RoomHeight,
 				StoreyHeight = aData.StoreyHeight,
 				FloorHeights = aData.FloorHeights,
+				Lighting = aData.Lighting,
 			};
 			
 			foreach (var Leaf in Leaves)

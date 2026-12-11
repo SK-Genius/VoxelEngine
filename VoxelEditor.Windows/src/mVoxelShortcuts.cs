@@ -5,8 +5,157 @@ using static mVoxelEditorWin;
 
 internal static class mVoxelShortcuts
 {
+	internal static tBool IsConfirm(SDL.Event aEvent) =>
+	(SDL.EventType)aEvent.Type == SDL.EventType.KeyDown
+	&& aEvent.Key.Key is SDL.Keycode.Return or SDL.Keycode.KpEnter
+	&& (aEvent.Key.Mod & (SDL.Keymod.Ctrl | SDL.Keymod.Shift | SDL.Keymod.Alt)) == 0;
+
+	internal static tBool CanvasOwnsEnter(tWindowState aState, tUIId? aFocus) =>
+	aState.WorkspaceTab == mVoxelWorkspace.tTab.Document
+	&& aState.File.Dialog == mVoxelEditorFiles.tDialog.None
+	&& !mVoxelEditorCommands.IsTextField(aFocus)
+	&& (
+		aState.Pointer.Kind != mVoxelPointer.tKind.None || aState.Procedural.Draft != null
+		|| aState.MeshImport != null || aState.Selection.Masks.Count > 0
+	);
+
+	internal static void ConfirmCanvas(tWindowState aState)
+	{
+		if (aState.Pointer.Kind != mVoxelPointer.tKind.None)
+		{
+			mVoxelPointer.Up(aState, aState.Pointer.Button, true, 1);
+		}
+		else if (aState.Procedural.Draft != null) { mVoxelProcedural.Apply(aState); }
+		else if (aState.MeshImport is { Job: null }) { mVoxelMeshImport.StartVoxelize(aState); }
+		else if (aState.MeshImport == null) { mVoxelSelection.ApplyPendingMasks(aState); }
+		
+		aState.ClearTextFocus = true;
+	}
+
+	internal static void ConfirmField(tWindowState aState, tText aField)
+	{
+		if (aField.StartsWith("shape-value-", System.StringComparison.Ordinal) && aState.Procedural.Draft is { } Draft)
+		{
+			if (Draft.Error.Length == 0) { Draft.FieldEdit = null; aState.ClearTextFocus = true; }
+			return;
+		}
+		
+		if (aField.StartsWith("mesh-value-", System.StringComparison.Ordinal) && aState.MeshImport is { } Mesh)
+		{
+			mVoxelMeshImport.Numeric(aState, aField.StartsWith("mesh-value-rotate-", System.StringComparison.Ordinal));
+			aState.ClearTextFocus = Mesh.Error.Length == 0;
+			return;
+		}
+		
+		if (IsPlanePosition(aField))
+		{
+			mVoxelLayers.Apply(aState);
+			aState.ClearTextFocus = mVoxelLayers.State(aState).Error.Length == 0;
+			return;
+		}
+		
+		if (aField is "animation-fps" or "animation-reference" && aState.Animation != null)
+		{
+			aState.ClearTextFocus = mVoxelAnimationEditor.ApplyField(aState, aField);
+			return;
+		}
+		
+		if (aField is "reference-x" or "reference-y" or "reference-z")
+		{
+			mVoxelReferencesView.ApplyPosition(aState);
+			aState.ClearTextFocus = true;
+			return;
+		}
+		
+		if (aState.Scene == null) { return; }
+
+		switch (aField)
+		{
+			case "light-brightness": mVoxelSceneEditor.ApplyLight(aState);
+			break;
+			case "scene-floor-number": mVoxelSceneEditor.ApplyFloorNumber(aState);
+			break;
+			case "scene-base-height": mVoxelSceneEditor.ApplyBaseHeight(aState);
+			break;
+			case "scene-x" or "scene-y" or "scene-z": mVoxelSceneEditor.Place(aState, true);
+			break;
+			default: return;
+		}
+		
+		aState.ClearTextFocus = aState.Scene.Error.Length == 0;
+	}
+
+	internal static void Cancel(tWindowState aState, tUIId? aTextFocus)
+	{
+		aState.ClearTextFocus = true;
+		var ToolPress = aState.Chrome.ToolPress;
+		aState.Chrome.ToolPress = null;
+
+		if (aState.File.Dialog != mVoxelEditorFiles.tDialog.None) { mVoxelEditorFiles.Cancel(aState); }
+		else if (aTextFocus is { } Field) { DiscardField(aState, Field.Value); }
+		else if (ToolPress != null) { return; }
+		else if (aState.Tools.AssignSlots) { aState.Tools.AssignSlots = false; }
+		else if (aState.Procedural.DragId.Length > 0) { mVoxelProcedural.CancelDrag(aState); }
+		else if (aState.Dock.DragId.Length > 0) { mVoxelAssetDock.CancelDrag(aState); }
+		else if (aState.Pointer.Kind != mVoxelPointer.tKind.None || aState.Scene?.Dragging == true) { mVoxelPointer.Cancel(aState); }
+		else if (aState.Procedural.Draft != null) { mVoxelProcedural.Cancel(aState); }
+		else if (aState.MeshImport?.Job != null) { aState.MeshImport.Cancel!.Cancel(); }
+		else if (aState.MeshImport != null) { mVoxelMeshImport.CancelImport(aState); }
+		else if (aState.Selection.Masks.Count > 0) { aState.Selection.Masks.Clear(); }
+		else if (aState.Scene != null) { mVoxelSceneEditor.Select(aState, -1); }
+		else { mVoxelEditorFiles.CancelInteraction(aState, false); }
+	}
+
+	private static tBool IsPlanePosition(tText aField) => aField is "layer-value-0" or "layer-value-1" or "layer-value-2";
+
+	private static void DiscardField(tWindowState aState, tText aField)
+	{
+		if (aField.StartsWith("shape-value-", System.StringComparison.Ordinal))
+		{
+			mVoxelProcedural.DiscardField(aState, aField["shape-value-".Length..]);
+		}
+		else if (aState.MeshImport is { } Mesh && aField.StartsWith("mesh-value-", System.StringComparison.Ordinal))
+		{
+			var Rotate = aField.StartsWith("mesh-value-rotate-", System.StringComparison.Ordinal);
+			System.Array.Fill(Rotate ? Mesh.Rotate : Mesh.Scale, Rotate ? "0" : "1");
+			Mesh.Error = "";
+		}
+		else if (IsPlanePosition(aField))
+		{
+			mVoxelLayers.Sync(aState);
+			mVoxelLayers.State(aState).Error = "";
+		}
+		else if (aState.Animation is { } Animation && aField is "animation-fps" or "animation-reference")
+		{
+			mVoxelAnimationEditor.DiscardField(Animation, aField);
+		}
+		else if (aField is "reference-x" or "reference-y" or "reference-z") { mVoxelReferencesView.Sync(aState); }
+		else if (aState.Scene is { } Scene)
+		{
+			switch (aField)
+			{
+				case "scene-floor-number": Scene.FloorNumberText = mVoxelSceneEditor.FloorNumber(Scene).ToString();
+				break;
+				case "scene-base-height": Scene.BaseHeightText = Scene.BaseHeight.ToString();
+				break;
+				case "light-brightness" or "scene-x" or "scene-y" or "scene-z":
+				mVoxelSceneEditor.Select(aState, Scene.Selected, aKeepSelection: true);
+				break;
+				default: return;
+			}
+			
+			Scene.Error = "";
+		}
+	}
+
 	internal static tBool Global(tWindowState aState, mUIContext.tUIContext aContext, SDL.Event aEvent, tBool aTyping)
 	{
+		if ((SDL.EventType)aEvent.Type == SDL.EventType.KeyDown && aEvent.Key.Key == SDL.Keycode.F11 && !aTyping && aState.WorkspaceTab == mVoxelWorkspace.tTab.Document)
+		{
+			if (!aEvent.Key.Repeat) { mVoxelEditorLayout.Toggle(aState); }
+			return true;
+		}
+
 		if ((SDL.EventType)aEvent.Type != SDL.EventType.KeyDown || (aEvent.Key.Mod & SDL.Keymod.Ctrl) == 0)
 		{
 			return false;
@@ -33,8 +182,17 @@ internal static class mVoxelShortcuts
 			return true;
 		}
 
+		if (!aTyping && aState.Procedural.Draft != null && aEvent.Key.Key is SDL.Keycode.A or SDL.Keycode.C or SDL.Keycode.V or SDL.Keycode.T)
+		{
+			mVoxelProcedural.Apply(aState);
+			if (aState.Procedural.Draft != null) { return true; }
+		}
+
 		switch (aEvent.Key.Key)
 		{
+			case SDL.Keycode.T:
+			if (!aEvent.Key.Repeat && aState.WorkspaceTab == mVoxelWorkspace.tTab.Document && mVoxelSelection.HasSelection(aState)) { mVoxelSelection.Tool(aState, mVoxelSelection.tTool.Transform); }
+			return true;
 			case SDL.Keycode.A:
 			if (mVoxelEditorCommands.IsVoxelItem(aState) && aState.WorkspaceTab == mVoxelWorkspace.tTab.Document)
 			{
@@ -62,7 +220,7 @@ internal static class mVoxelShortcuts
 			case SDL.Keycode.I:
 			if (aState.WorkspaceTab == mVoxelWorkspace.tTab.Document && aState.Scene != null)
 			{
-				aState.ShowAssets = !aState.ShowAssets;
+				mVoxelPanels.Select(aState, aState.Panels.Active == mVoxelPanels.tPanel.Assets ? mVoxelPanels.tPanel.Properties : mVoxelPanels.tPanel.Assets);
 				mVoxelAssetDock.CancelDrag(aState);
 			}
 			
@@ -97,7 +255,7 @@ internal static class mVoxelShortcuts
 			if (aState.WorkspaceTab == mVoxelWorkspace.tTab.Document && aState.Scene != null)
 			{
 				aState.ShowAssets = true;
-				aState.Dock.Inspector = false;
+				mVoxelPanels.Select(aState, mVoxelPanels.tPanel.Assets);
 				aState.RequestedFocus = new("dock-filter");
 			}
 			else if (mVoxelReferencesView.Available(aState)) { mVoxelReferencesView.Open(aState); }

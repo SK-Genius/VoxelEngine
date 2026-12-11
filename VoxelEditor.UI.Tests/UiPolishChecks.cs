@@ -25,7 +25,7 @@ internal static class UiPolishChecks
 				if (Z < 5 || X < 7 || X > 19 && Y > 17) { Source[X, Y, Z] = Z < 5 ? RGB(3, 2, 1) : RGB(1, 2, 4); }
 			}
 			
-			var Item = Path.Combine(Folder, "item_Armchair.vxx");
+			var Item = Path.Combine(Folder, "item_Armchair.van");
 			mVoxelSprite.Save(Item, Source);
 			var Group = new mVoxelEnvironment.tEnvironment { Assets = ["item"], Instances = [new()] };
 			mVoxelEnvironment.Save(Path.Combine(Folder, "group_Seating.vgrp"), Group);
@@ -66,18 +66,27 @@ internal static class UiPolishChecks
 				{
 					var Status = Rect("editor-status");
 					var Viewport = Rect("viewport");
-					Check(Status.Pos.X == 0 && Status.Size.Y == 28 && Status.Size.X >= 799, "The status bar is not docked across the bottom.");
+					Check(Status.Pos.X == 0 && Status.Size.Y == mVoxelChrome.StatusHeight && Status.Size.X >= 799, "The status bar is not docked across the bottom.");
 					Check(Viewport.Pos.Y + Viewport.Size.Y <= Status.Pos.Y, "The status bar overlaps the canvas.");
 					
 					if (State.Scene == null)
 					{
 						var Tools = Rect("tool-shortcuts");
-						Check(Tools.Pos.Y + Tools.Size.Y <= Status.Pos.Y && Viewport.Pos.Y + Viewport.Size.Y <= Tools.Pos.Y, "Toolbars, viewport and status bar overlap.");
+						Check(Tools.Pos.Y >= Status.Pos.Y && Tools.Pos.Y + Tools.Size.Y <= Status.Pos.Y + Status.Size.Y && Viewport.Pos.Y + Viewport.Size.Y <= Tools.Pos.Y, "Toolbars, viewport and status bar overlap.");
 						
-						foreach (var Id in new[] { "edit-mode-Build", "voxel-selection", "tool-slot-9" })
+						foreach (var Id in new[] { "edit-mode-Build", "voxel-selection", "tool-slot-9", "mouse-tool-Pan", "mouse-tool-Orbit", "mouse-tool-Zoom", "mouse-tool-Light", "mouse-fit" })
 						{
 							var R = Rect(Id);
-							Check(R.Size.X >= 28 && R.Size.Y >= 28 && R.Pos.X + R.Size.X <= Status.Size.X && R.Pos.Y + R.Size.Y <= Status.Pos.Y, "An icon target is too small or clipped: " + Id);
+							Check(R.Size.X >= 28 && R.Size.Y >= 28 && R.Pos.X + R.Size.X <= Status.Size.X && (Id.StartsWith("tool-slot-") ? R.Pos.Y >= Status.Pos.Y : R.Pos.X + R.Size.X <= Viewport.Pos.X && R.Pos.Y + R.Size.Y <= Status.Pos.Y), "An icon target is too small or clipped: " + Id);
+						}
+
+						if (mVoxelSurfacePaint.Active(State))
+						{
+							foreach (var Id in new[] { "paint-surface", "paint-shape", "paint-round", "paint-square", "paint-brush-size" })
+							{
+								var R = Rect(Id);
+								Check(R.Pos.X >= Tools.Pos.X && R.Pos.X + R.Size.X <= Tools.Pos.X + Tools.Size.X && (Id.StartsWith("tool-slot-") ? R.Pos.Y >= Status.Pos.Y : R.Pos.X + R.Size.X <= Viewport.Pos.X && R.Pos.Y + R.Size.Y <= Status.Pos.Y), "A surface brush control is clipped: " + Id);
+							}
 						}
 					}
 				}
@@ -91,6 +100,7 @@ internal static class UiPolishChecks
 				Check(State.Chrome.Message == "Save | Ctrl+S" && State.Editor.Revision == Revision, "Hovering Save does not explain it in the status bar or changes the document.");
 				Click("edit-mode-Paint");
 				Check(State.Editor.EditMode == mVoxelEditor.tEditMode.Paint && State.Editor.Revision == Revision && !State.History.CanUndo, "An icon click failed to select Paint or polluted document history.");
+				Layout();
 				Check(aContext.UIAutomation.Nodes.Any(N => N.Id == new tUIId("edit-mode-Paint") && N.Selected), "The selected tool is not exposed as selected.");
 				Click("edit-undo");
 				Check(State.Editor.Revision == Revision && !State.History.CanUndo, "A disabled undo icon changes the document.");
@@ -99,12 +109,20 @@ internal static class UiPolishChecks
 				Capture("compact-voxel-" + (Native ? "gpu" : "cpu"));
 				Resize(800, 700);
 				Layout();
+				Click("mouse-tool-Zoom");
+				Check(State.MouseTools.Mode == mVoxelMouseTools.tMode.Zoom, "The status bar blocks the zoom button in a small window.");
+				Click("edit-mode-Paint");
+				Click("paint-square");
+				Check(mVoxelSurfacePaint.Active(State) && !State.MouseTools.RoundPaint, "The square brush is unreachable in a small window.");
 				Click("voxel-layers");
 				Layout();
 				Check(State.QuadView.Layers.Enabled && Rect("layer-shape-Ellipse").Pos.Y < Rect("editor-status").Pos.Y, "Plane tools disappeared in a small window.");
 				Hover("layer-shape-Ellipse");
 				Check(State.Chrome.Message.Contains("O: ellipse"), "A shape icon does not expose its name and shortcut in the status bar.");
 				Capture("compact-planes-" + (Native ? "gpu" : "cpu"));
+				Click("paint-surface");
+				Check(mVoxelSurfacePaint.Active(State) && State.Settings.QuadView && !State.History.CanUndo, "Surface paint is unreachable from Edit planes.");
+				Layout();
 				Resize(1280, 800);
 				mVoxelDocuments.Add(State, mVoxelSprite.Create(1), Path.Combine(Folder, "Scene.venv"), new() { Data = new() { Assets = ["group"], Instances = [new()] } });
 				mVoxelSceneEditor.Select(State, 0);
@@ -146,7 +164,7 @@ internal static class UiPolishChecks
 				mVoxelWorkspace.Show(State, mVoxelWorkspace.tTab.Library);
 				Draw();
 				Draw();
-				Check(State.Chrome.Message.StartsWith("Library |") && Rect("editor-status").Size.Y == 28, "The library has no contextual status bar.");
+				Check(State.Chrome.Message.StartsWith("Library |") && Rect("editor-status").Size.Y == mVoxelChrome.StatusHeight, "The library has no contextual status bar.");
 				mVoxelWorkspace.Show(State, mVoxelWorkspace.tTab.Settings);
 				Draw();
 				Draw();

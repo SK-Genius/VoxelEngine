@@ -112,8 +112,8 @@ internal static class ReferenceChecks
 			for (var Y = 2; Y < 7; Y++)
 			for (var X = 2; X < 7; X++) { Source[X, Y, Z] = RGB(1, 4, 1); Other[X, Y, Z] = RGB(4, 1, 1); }
 			
-			var Item = Path.Combine(Folder, "edit_Haare.vxx");
-			var ReferencePath = Path.Combine(Folder, "ref_Kopf.vxx");
+			var Item = Path.Combine(Folder, "edit_Haare.van");
+			var ReferencePath = Path.Combine(Folder, "ref_Kopf.van");
 			var GroupPath = Path.Combine(Folder, "grp_Kopfgruppe.vgrp");
 			mVoxelSprite.Save(Item, Source);
 			mVoxelSprite.Save(ReferencePath, Other);

@@ -77,8 +77,8 @@ internal static class AssetSmoothingChecks
 		var Average = mSpriteSmoothing.Reduce(Mixed, Camera, V2(1), V2(1), V2(), V3(9));
 		
 		Check(
-			mSpriteSmoothing.PixelRgb(Average, 0, 0) == V3(151, 0, 100) && Average.Deep[0, 0] == 12,
-			"Colors must be averaged in RGB, and depth must exclude empty samples."
+			Average.Color[0, 0] == RGB(0, 0, 4) && Average.Deep[0, 0] == 12,
+			"Reduction must keep a covered material and average depth over occupied samples."
 		);
 		
 		Check(
@@ -95,15 +95,29 @@ internal static class AssetSmoothingChecks
 		
 		Check(
 			mSpriteSmoothing.PixelRgb(Custom, 0, 0, new() { First = RGB(4, 0, 0), Second = RGB(0, 0, 4) })
-			== V3(151, 0, 100),
-			"Custom colors lost their weights."
+			== V3(0, 0, 252),
+			"Reduction lost the chosen custom color slot."
 		);
 		
 		Check(
 			mSpriteSmoothing.PixelRgb(Custom, 0, 0, new() { First = RGB(0, 4, 0), Second = RGB(4, 0, 0) })
-			== V3(100, 151, 0),
-			"Instance color overrides must be applied after sprite averaging."
+			== V3(252, 0, 0),
+			"The chosen slot must resolve against the instance palette."
 		);
+
+		var Cream = RGB(4, 4, 2);
+		var Green = RGB(2, 4, 1);
+		var Tile = CreateSprite(V2(6, 3))._Clear();
+
+		for (var X = 0; X < 6; X++)
+		for (var Y = 0; Y < 3; Y++)
+		{
+			Tile.Color[X, Y] = X is >= 2 and <= 3 ? Green : Cream;
+			Tile.Deep[X, Y] = 30;
+		}
+
+		var Reduced = mSpriteSmoothing.Reduce(Tile, Camera, V2(2, 1), V2(2, 1), V2(), V3(9));
+		Check(Reduced.Color[0, 0] == Green && Reduced.Color[1, 0] == Cream && Reduced.Rgb.Cast<tInt32>().All(C => C == 0), "An axis-aligned material pattern acquired intermediate colors.");
 		
 		var High = CreateSprite(V2(15, 9))._Clear();
 
@@ -214,16 +228,16 @@ internal static class AssetSmoothingChecks
 
 		try
 		{
-			var PathName = Path.Combine(Folder, "item_Test.vxx");
+			var PathName = Path.Combine(Folder, "item_Test.van");
 			mVoxelSprite.Save(PathName, Source);
 			var Bytes = File.ReadAllBytes(PathName);
 			
 			Check(
-				Bytes.Length >= 9
-				&& (Bytes[^2] & 128) != 0
-				&& (Bytes[^2] & 127) == CustomColors(Source).First.Value
-				&& Bytes[^1] == CustomColors(Source).Second.Value,
-				"The smoothing flag must share the existing first palette byte without changing voxel data or file length."
+				Bytes.Length >= mVoxelAnimation.cHeaderSize + 6
+				&& Bytes[21] == (tNat8)CustomColors(Source).SmoothMode
+				&& Bytes[19] == CustomColors(Source).First.Value
+				&& Bytes[20] == CustomColors(Source).Second.Value,
+				"The VAN header must preserve smoothing and both material defaults."
 			);
 			
 			var Loaded = mVoxelSprite.Load(PathName);

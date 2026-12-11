@@ -62,9 +62,40 @@ ivec2 spriteOrigin(Instance a) { return ivec2(a.sprite.w, a.shade.w); }
 ivec2 sampleOffset(ivec2 uv) { return pixelSamples == 2 ? (uv * pixelStep) >> 1 : uv * pixelStep; }
 ivec2 projectionCenter() { return sampleOffset(canvasSize.xy) >> 1; }
 ivec2 spriteSample(Instance a, ivec2 target) { return sampleOffset(target) - spriteOrigin(a); }
+uniform int voxelSparse;
+ivec3 voxelBrickGrid() { return (blockSize + 63) >> 6; }
+int voxelBrickIndex(ivec3 p) {
+	ivec3 grid = voxelBrickGrid(), b = p >> 6;
+	return (b.x * grid.y + b.y) * grid.z + b.z;
+}
+int voxelIndex(ivec3 p, int base, bool sparse) {
+	ivec3 size = blockSize;
+	if (sparse) {
+		size = min(ivec3(64), blockSize - (p & ~63));
+		p &= 63;
+	}
+	return base + (p.x * size.y + p.y) * size.z + p.z;
+}
+int voxelByte(uint packedValue, int i) { return int((packedValue >> ((i & 3) * 8)) & 255u); }
 int voxel(ivec3 p) {
-	int i = (p.x * blockSize.y + p.y) * blockSize.z + p.z;
-	return int((voxels[i >> 2] >> ((i & 3) * 8)) & 255u);
+	bool sparse = voxelSparse != 0;
+	int base = sparse ? int(voxels[voxelBrickIndex(p)]) : 0;
+	if (sparse && base == 0) return 0;
+	int i = voxelIndex(p, base, sparse);
+	return voxelByte(voxels[i >> 2], i);
+}
+bool voxelWorkPosition(ivec3 origin, ivec3 size, out ivec3 p) {
+	ivec3 thread = ivec3(gl_GlobalInvocationID);
+	if (voxelSparse != 0) {
+		ivec3 grid = voxelBrickGrid();
+		int b = int(voxels[grid.x * grid.y * grid.z + thread.z]);
+		ivec3 brick = ivec3(b / (grid.y * grid.z), (b / grid.z) % grid.y, b % grid.z);
+		p = (brick << 6) + ivec3(thread.x, thread.y & 63, thread.y >> 6);
+		return all(lessThan(p, blockSize));
+	}
+	ivec3 local = ivec3(thread.x, thread.y % size.y, thread.y / size.y);
+	p = origin + local;
+	return all(lessThan(local, size));
 }
 ivec3 tiltForward(ivec3 p) {
 	int face = rotation >> 4;

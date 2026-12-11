@@ -22,7 +22,7 @@ internal static class MouseToolChecks
 		{
 			var Source = mVoxelSprite.Create(32);
 			for (var X = 8; X < 24; X++) for (var Y = 8; Y < 24; Y++) for (var Z = 8; Z < 20; Z++) { Source[X, Y, Z] = RGB(2, 3, 1); }
-			var Item = Path.Combine(Folder, "part_Block.vxx");
+			var Item = Path.Combine(Folder, "part_Block.van");
 			mVoxelSprite.Save(Item, Source);
 			mVoxelEnvironment.Save(Path.Combine(Folder, "group_Assembly.vgrp"), new() { Assets = ["part"], Instances = [new()] });
 			
@@ -164,10 +164,15 @@ internal static class MouseToolChecks
 				Check(!Moved.SequenceEqual(Before), "Left drag did not move the object.");
 				Key(SDL.Keycode.Escape);
 				Mouse(SDL.EventType.MouseButtonUp, Start);
-				Check(S.Scene.Data.Instances[Index].Position.SequenceEqual(Moved) && S.Scene.Selection.Count == 0 && S.History.Index == BeforeMove + 1, "Escape must deselect and keep the move, without applying it twice on release.");
+				Check(S.Scene.Data.Instances[Index].Position.SequenceEqual(Before) && S.Scene.Selection.Contains(Index) && S.History.Index == BeforeMove, "Escape must restore the scene move, preserve selection and ignore release.");
+				Mouse(SDL.EventType.MouseButtonDown, Start);
+				Mouse(SDL.EventType.MouseMotion, (Start.X + 36, Start.Y - 36));
+				Key(SDL.Keycode.KpEnter);
+				Mouse(SDL.EventType.MouseButtonUp, Start);
+				Check(S.Scene.Data.Instances[Index].Position.SequenceEqual(Moved) && S.History.Index == BeforeMove + 1, "Keypad Enter did not confirm one scene move.");
 				Key(SDL.Keycode.Z, SDL.Keymod.LCtrl);
 				Key(SDL.Keycode.LCtrl);
-				Check(S.Scene.Data.Instances[Index].Position.SequenceEqual(Before), "One undo must restore the move finished with Escape.");
+				Check(S.Scene.Data.Instances[Index].Position.SequenceEqual(Before), "One undo must restore the move confirmed with Enter.");
 				
 				var SceneTools = new[] { tMode.Edit, tMode.Move, tMode.Rotate, tMode.Pan, tMode.Orbit, tMode.Light, tMode.Place };
 				var Other = 1 - Index;

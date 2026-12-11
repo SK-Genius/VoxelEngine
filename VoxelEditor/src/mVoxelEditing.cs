@@ -7,7 +7,7 @@ using static mVoxelRenderer;
 
 // Document operations, deliberately independent of SDL, windows and input devices.
 // Coordinates are voxel centres relative to floor(edge / 2), shared by both grids.
-public static class mVoxelEditing
+public static partial class mVoxelEditing
 {
 	public enum tCombine { Add, Replace, Intersect, Subtract }
 	public enum tPlane { XY, XZ, YZ }
@@ -22,7 +22,7 @@ public static class mVoxelEditing
 	}
 	public sealed record tRegion(tPlane Plane, tShape Shape, Vector2 Start, Vector2 End, tReal32 Radius = 1, tDepth Depth = tDepth.Column, tBool Reverse = false);
 
-	public sealed class tDocument
+	public sealed partial class tDocument
 	{
 		public tColor[,,] Original { get; private set; }
 		public tColor[,,] Selected { get; private set; }
@@ -184,7 +184,18 @@ public static class mVoxelEditing
 				Grid[P.X, P.Y, P.Z] = aColor;
 			}
 			
-			return Changed ? Refresh() : Result(tChange.None);
+			if (!Changed)
+			{
+				return Result(tChange.None);
+			}
+
+			if (aFillEmpty || aColor.IsEmpty())
+			{
+				return Refresh();
+			}
+
+			Version++;
+			return Result(tChange.Geometry);
 		}
 
 		public HashSet<tV3> Query(tRegion aRegion)

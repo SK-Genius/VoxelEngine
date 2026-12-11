@@ -11,6 +11,7 @@ using static mV2;
 using static mV3;
 using static mVoxelEditor;
 using static mVoxelRenderer;
+using static mVoxelFrameTimings.tPhase;
 
 public static class mVoxelEditorWin
 {
@@ -29,14 +30,17 @@ public static class mVoxelEditorWin
 		public mVoxelWorkspace.tTab WorkspaceTab;
 		public readonly mVoxelWorkspace.tSettings Settings = new();
 		public readonly mVoxelSettings.tStore SettingsFile = new();
-		public readonly mVoxelTools.tTools Tools = new();
+		public mVoxelTools.tTools Tools => Settings.Tools;
 		public readonly mVoxelIcons.tAtlas Icons = new();
 		public readonly mVoxelChrome.tState Chrome = new();
+		public readonly mVoxelEditorLayout.tState Layout = new();
+		public mVoxelPanels.tState Panels = new();
 		public ImGUI.tUIId? RequestedFocus;
 		public readonly mVoxelPointer.tPointer Pointer = new();
 		public mVoxelMouseTools.tState MouseTools = new();
+		public mVoxelProcedural.tState Procedural = new();
 		public readonly mVoxelCursor.tState Cursor = new();
-		public mVoxelZoomUI.tScaling? HeldScaling;
+		public mVoxelZoomUI.tSpaceView? HeldScaling;
 		public readonly mVoxelLibrary.tState Library = new();
 		public tBool RevealTab;
 		public mVoxelSceneEditor.tSceneState? Scene;
@@ -45,7 +49,10 @@ public static class mVoxelEditorWin
 		public tReal32 VoxelViewScale = 1;
 		public mVoxelQuadView.tState QuadView = new();
 		public mVoxelSelection.tState Selection = new();
+		public mVoxelMeshImport.tSession? MeshImport;
+		public readonly System.Collections.Concurrent.ConcurrentQueue<tText> MeshDrops = new();
 		public mVoxelReferencesView.tState References = new();
+		public mVoxelAnimationEditor.tState? Animation;
 		public tV2 ViewportSize = V2(976, 768);
 		public tReal32 ViewZoom => Scene?.Zoom ?? Editor.Zoom * VoxelViewScale;
 		public tReal32 DisplayZoom => Scene != null && Editor.RenderEnv.Camera.Step > 1
@@ -62,8 +69,12 @@ public static class mVoxelEditorWin
 		public tV2 TextureSize;
 		public tInt32[] Pixels = [];
 		public tInt32[] PresentationPixels = [];
+		public readonly mVoxelPixelPresentation.tSurface[] FilteredViews = [new(), new(), new(), new(), new()];
 		public readonly Stopwatch Clock = Stopwatch.StartNew();
 		public tReal64 RenderMilliseconds;
+		public readonly mVoxelFrameTimings FrameTimings = new();
+		public tBool ProfileGpu;
+		public tBool ShowFrameTimings;
 		public tReal32 LightHeight = 0.5f;
 		public tReal32 LightDirection;
 		public (tReal32 X, tReal32 Y)? Mouse;
@@ -85,9 +96,13 @@ public static class mVoxelEditorWin
 		public readonly mVoxelMetadata.tScroll PreviewTags = new();
 		public tInt32 InspectorDocument = -1;
 		public tInt32 InspectorSelection = -2;
-		public tBool ShowView;
-		public tBool ShowLighting;
-		public tBool ShowDebug;
+		public tBool ShowView { get => Panels.Active == mVoxelPanels.tPanel.Display; set { if (value) { Panels.Active = mVoxelPanels.tPanel.Display; } } }
+		public tBool ShowScale = true;
+		public tText ScaleFactor = "2";
+		public tBool ShowDisplaySettings { get => Panels.Active == mVoxelPanels.tPanel.Display; set { if (value) { Panels.Active = mVoxelPanels.tPanel.Display; } } }
+		public tBool EditSpaceDisplay;
+		public tBool ShowLighting { get => Panels.Active == mVoxelPanels.tPanel.Lighting; set { if (value) { Panels.Active = mVoxelPanels.tPanel.Lighting; } } }
+		public tBool ShowDebug { get => Panels.Active == mVoxelPanels.tPanel.Diagnostics; set { if (value) { Panels.Active = mVoxelPanels.tPanel.Diagnostics; } } }
 		public tBool ShowObjects;
 		public tBool ShowAssets = true;
 		public tBool ShowColorDefaults;
@@ -100,6 +115,7 @@ public static class mVoxelEditorWin
 
 		public void Dispose()
 		{
+			foreach (var Import in Documents.Select(D => D.MeshImport).Append(MeshImport).Where(M => M != null).Distinct()) { Import!.Cancel?.Cancel(); }
 			mVoxelCursor.Restore(this);
 			mVoxelSettings.Save(this);
 			
@@ -111,8 +127,10 @@ public static class mVoxelEditorWin
 			GpuRenderer?.Dispose();
 			foreach (var Quad in Documents.Select(D => D.QuadView).Append(QuadView).Distinct()) { Quad.Dispose(); }
 			Thumbnails.Dispose();
+			Library.ClearTools();
 			Previews.Dispose();
 			Icons.Dispose();
+			foreach (var View in FilteredViews) { View.Dispose(); }
 			
 			if (Texture != IntPtr.Zero)
 			{
@@ -124,13 +142,15 @@ public static class mVoxelEditorWin
 	[STAThread]
 	static tInt32 Main(tText[] aArguments)
 	{
-		Directory.SetCurrentDirectory(AppContext.BaseDirectory);
-		
 		if (aArguments.Contains("--migrate-bug-reports"))
 		{
 			Console.WriteLine($"Migrated {mVoxelBugReportJNI.Migrate(mVoxelBugReports.ReportsDirectory())} legacy metadata files to JNI.");
 			return 0;
 		}
+
+		using var Launch = mVoxelEditorLaunch.Start(aArguments);
+		if (Launch == null) { return 0; }
+		Directory.SetCurrentDirectory(AppContext.BaseDirectory);
 		
 		ConfigureGraphics();
 		var NextFrameAt = 0UL;
@@ -171,15 +191,6 @@ public static class mVoxelEditorWin
 					
 					aState.UIRenderer = aContext.Renderer;
 					
-					mVoxelTools.Load(
-						aState.Tools,
-						Path.Combine(
-							Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-							"VoxelGames",
-							"tool-shortcuts.jni"
-						)
-					);
-					
 					var Native = UseGpu(aArguments, aState.Settings.UseGpu);
 					aState.Editor = mVoxelEditor.Create(V2(976, 800), 1, !Native);
 					SetIsometricView(aState);
@@ -190,6 +201,7 @@ public static class mVoxelEditorWin
 					{
 						var IsEditorEvent = (SDL.EventType)aEvent.Type switch
 						{
+							SDL.EventType.DropFile => aEvent.Drop.WindowID == WindowId,
 							SDL.EventType.MouseMotion => aEvent.Motion.WindowID == WindowId,
 							SDL.EventType.MouseButtonDown or SDL.EventType.MouseButtonUp => aEvent.Button.WindowID
 							== WindowId,
@@ -201,7 +213,12 @@ public static class mVoxelEditorWin
 
 						if (IsEditorEvent)
 						{
-							aState.Events.Enqueue(aEvent);
+							if ((SDL.EventType)aEvent.Type == SDL.EventType.DropFile)
+							{
+								var PathName = System.Runtime.InteropServices.Marshal.PtrToStringUTF8(aEvent.Drop.Data);
+								if (PathName != null) { aState.MeshDrops.Enqueue(PathName); }
+							}
+							else { aState.Events.Enqueue(aEvent); }
 						}
 						
 						return true;
@@ -221,7 +238,19 @@ public static class mVoxelEditorWin
 					aState.Initialized = true;
 				}
 
+				var Timings = aState.FrameTimings;
+
+				// SDL can redraw reentrantly while polling a live window resize.
+				if (Timings.Active)
+				{
+					mVoxelEditorUI.Draw(aState, aContext, aContext.PollInput(), aCaptureReport: false);
+					return;
+				}
+
+				Timings.Begin(aState.Editor.RenderEnv.Renderer as mGpuResidentRenderer.tRenderer);
+				var Start = Stopwatch.GetTimestamp();
 				var Input = aContext.PollInput();
+				Timings.Add(InputPoll, Start);
 
 				if (!aContext.Running)
 				{
@@ -234,8 +263,30 @@ public static class mVoxelEditorWin
 					}
 				}
 
+				Start = Stopwatch.GetTimestamp();
+
+				if (aState.File.Dialog == mVoxelEditorFiles.tDialog.None && Launch.Requests.TryDequeue(out var Paths))
+				{
+					if ((SDL.GetWindowFlags(aContext.Window) & SDL.WindowFlags.Minimized) != 0) { SDL.RestoreWindow(aContext.Window); }
+					SDL.RaiseWindow(aContext.Window);
+
+					foreach (var FilePath in Paths)
+					{
+						mVoxelEditorFiles.OpenPath(aState, FilePath);
+
+						if (aState.File.Error.Length > 0)
+						{
+							SDL.ShowSimpleMessageBox(SDL.MessageBoxFlags.Error, "Could not open file", FilePath + "\n" + aState.File.Error, aContext.Window);
+						}
+					}
+				}
+
+				Timings.Add(ExternalOpen, Start);
+				Start = Stopwatch.GetTimestamp();
 				NextFrameAt = WaitForFrame(NextFrameAt);
-				mVoxelEditorUI.Draw(aState, aContext, Input);
+				Timings.Add(Idle, Start);
+				mVoxelEditorUI.Draw(aState, aContext, Input, aCaptureReport: false);
+				Start = Stopwatch.GetTimestamp();
 				
 				var Name = aState.WorkspaceTab switch
 				{
@@ -245,6 +296,14 @@ public static class mVoxelEditorWin
 				};
 				
 				aContext.SetWindowTitle($"Voxel Editor - {Name}{(mVoxelEditorFiles.IsDirty(aState) ? " *" : "")}");
+				Timings.Add(WindowTitle, Start);
+				Timings.End(aState.Editor.RenderEnv.Renderer as mGpuResidentRenderer.tRenderer, aState.Scene?.Center);
+
+				if (aState.BugReports.Pending)
+				{
+					mVoxelBugReports.AfterFrame(aState, aContext);
+					Timings.AfterModal();
+				}
 			}
 		);
 	}
@@ -400,7 +459,7 @@ public static class mVoxelEditorWin
 		aState.Editor.RenderEnv._Update();
 	}
 
-	internal static void SetLight(tWindowState aState)
+	internal static void SetLight(tWindowState aState, tBool aCommit = true)
 	{
 		var Z = aState.LightHeight * MathF.PI;
 		var Direction = 2 * MathF.PI * aState.LightDirection;
@@ -412,18 +471,32 @@ public static class mVoxelEditorWin
 		);
 
 		aState.Editor.RenderEnv._SetLightDirection(Light * 9 / Math.Max(1, Light.Abs().Max()));
+		if (aCommit) { CommitLightDirection(aState); }
+	}
+
+	internal static void CommitLightDirection(tWindowState aState)
+	{
+		if (aState.Scene?.Data.Lighting is { } Lighting)
+		{
+			mVoxelSceneEditor.SetLighting(aState, Lighting with { Direction = aState.Editor.RenderEnv.LightDirection });
+		}
 	}
 
 	internal static void SetIsometricView(tWindowState aState)
 	{
 		mVoxelView.Apply(ref aState.Editor.RenderEnv);
 		aState.Editor.DebugRenderMode = tDebugRenderMode.None;
-		var Light = aState.Editor.RenderEnv.LightDirection;
+		RestoreLightDirection(aState, aState.Editor.RenderEnv.LightDirection);
+	}
+
+	internal static void RestoreLightDirection(tWindowState aState, tV3 aLight)
+	{
+		aState.Editor.RenderEnv._SetLightDirection(aLight);
 		
 		aState.LightHeight =
-		MathF.Asin(-Light.Z / MathF.Sqrt(Light.X * Light.X + Light.Y * Light.Y + Light.Z * Light.Z)) / MathF.PI;
+		aLight == V3() ? 0 : MathF.Asin(-aLight.Z / MathF.Sqrt(aLight.Length2())) / MathF.PI;
 		
-		aState.LightDirection = MathF.Atan2(Light.X, Light.Y) / (2 * MathF.PI);
+		aState.LightDirection = MathF.Atan2(aLight.X, aLight.Y) / (2 * MathF.PI);
 	}
 
 	internal static void ProcessInput(
@@ -435,7 +508,8 @@ public static class mVoxelEditorWin
 	{
 		ref var Editor = ref aState.Editor;
 		aViewportSize = mVoxelQuadView.InputSize(aState, aViewportSize);
-		var Typing = mVoxelEditorCommands.IsTextField(aFocus ?? aContext.State.Focus);
+		aFocus ??= aContext.State.Focus;
+		var Typing = mVoxelEditorCommands.IsTextField(aFocus);
 		var Layout = CanvasLayout(aState, aViewportSize);
 
 		if (
@@ -458,6 +532,7 @@ public static class mVoxelEditorWin
 
 		while (aState.Events.TryDequeue(out var Event))
 		{
+			if (mVoxelMeshImport.Drop(aState, Event)) { continue; }
 			if (mVoxelBugReports.Event(aState, Event)) { continue; }
 			
 			if ((SDL.EventType)Event.Type is SDL.EventType.KeyDown or SDL.EventType.KeyUp)
@@ -465,6 +540,8 @@ public static class mVoxelEditorWin
 				aState.ShiftDown = (Event.Key.Mod & SDL.Keymod.Shift) != 0;
 				aState.ControlDown = (Event.Key.Mod & SDL.Keymod.Ctrl) != 0;
 				aState.AltDown = (Event.Key.Mod & SDL.Keymod.Alt) != 0;
+				if (!Typing && aState.MeshImport?.Drag != null) { mVoxelMeshGizmo.Motion(aState); }
+				if (!Typing && aState.Selection.Transform != null) { mVoxelSelection.Motion(aState); }
 				
 				if ((SDL.EventType)Event.Type == SDL.EventType.KeyUp && Event.Key.Key == SDL.Keycode.Space)
 				{
@@ -475,42 +552,9 @@ public static class mVoxelEditorWin
 			if ((SDL.EventType)Event.Type == SDL.EventType.KeyDown && Event.Key.Key == SDL.Keycode.Escape)
 			{
 				if (Event.Key.Repeat) { continue; }
-				
-				if (aState.File.Dialog != mVoxelEditorFiles.tDialog.None)
-				{
-					mVoxelEditorFiles.Cancel(aState);
-				}
-				else if (Typing)
-				{
-					mVoxelEditorFiles.CancelInteraction(aState, false);
-					aState.ClearTextFocus = true;
-					if (aFocus == new tUIId("reference-x") || aFocus == new tUIId("reference-y") || aFocus == new tUIId("reference-z")) { mVoxelReferencesView.Sync(aState); }
-
-					if (aState.Scene is { } S)
-					{
-						if (aFocus == new tUIId("scene-floor-number")) { S.FloorNumberText = mVoxelSceneEditor.FloorNumber(S).ToString(); }
-						if (aFocus == new tUIId("scene-base-height")) { S.BaseHeightText = S.BaseHeight.ToString(); }
-						mVoxelSceneEditor.Select(aState, S.Selected, aKeepSelection: true);
-					}
-				}
-				else if (aState.Scene is { } Scene)
-				{
-					// Finish a visible object edit as one undo step before clearing the selection.
-					mVoxelSceneEditor.EndObjectDrag(aState);
-					mVoxelPointer.Cancel(aState);
-					mVoxelAssetDock.CancelDrag(aState);
-					Scene.PlaceMode = aState.MouseTools.Mode == mVoxelMouseTools.tMode.Place;
-					mVoxelSceneEditor.Select(aState, -1);
-				}
-				else if (aState.Pointer.Kind != mVoxelPointer.tKind.None)
-				{
-					mVoxelPointer.Cancel(aState);
-				}
-				else
-				{
-					mVoxelEditorFiles.CancelInteraction(aState, false);
-					aState.ClearTextFocus = true;
-				}
+				mVoxelShortcuts.Cancel(aState, Typing ? aFocus : null);
+				Typing = false;
+				aFocus = null;
 
 				continue;
 			}
@@ -519,6 +563,20 @@ public static class mVoxelEditorWin
 			{
 				mVoxelEditorFiles.BrowserEvent(aState, aContext, Event);
 				continue;
+			}
+			
+			if (mVoxelShortcuts.IsConfirm(Event) && mVoxelShortcuts.CanvasOwnsEnter(aState, aFocus))
+			{
+				if (!Event.Key.Repeat) { mVoxelShortcuts.ConfirmCanvas(aState); }
+				continue;
+			}
+
+			if (
+				!Typing && (aState.Selection.Transform != null || aState.MeshImport?.Drag != null || aState.Procedural.Draft?.Drag != null) && (SDL.EventType)Event.Type == SDL.EventType.KeyDown
+				&& Event.Key.Key is not (SDL.Keycode.LShift or SDL.Keycode.RShift or SDL.Keycode.LCtrl or SDL.Keycode.RCtrl or SDL.Keycode.LAlt or SDL.Keycode.RAlt)
+			)
+			{
+				mVoxelPointer.Cancel(aState);
 			}
 			
 			if (mVoxelShortcuts.Global(aState, aContext, Event, Typing))
@@ -539,71 +597,10 @@ public static class mVoxelEditorWin
 				&& !(Event.Key.Key == SDL.Keycode.S && (Event.Key.Mod & SDL.Keymod.Ctrl) != 0)
 			)
 			{
-				if ((SDL.EventType)Event.Type == SDL.EventType.KeyDown && Event.Key.Key is SDL.Keycode.Return or SDL.Keycode.KpEnter && aFocus?.Value.StartsWith("layer-value-", StringComparison.Ordinal) == true && aFocus.Value.Value != "layer-value-width") { mVoxelLayers.Apply(aState); }
-				
-				if ((SDL.EventType)Event.Type == SDL.EventType.KeyDown && Event.Key.Key is SDL.Keycode.Return or SDL.Keycode.KpEnter && aFocus is { } ReferenceFocus && new[] { "reference-x", "reference-y", "reference-z" }.Contains(ReferenceFocus.Value))
+				if (mVoxelShortcuts.IsConfirm(Event) && !Event.Key.Repeat && aFocus is { } Field)
 				{
-					mVoxelReferencesView.ApplyPosition(aState);
-					aState.ClearTextFocus = true;
-				}
-				
-				if ((SDL.EventType)Event.Type == SDL.EventType.KeyDown && Event.Key.Key is SDL.Keycode.Return or SDL.Keycode.KpEnter && aFocus?.Value.StartsWith("selection-value-", StringComparison.Ordinal) == true)
-				{
-					var Kind = aFocus.Value.Value.Split('-')[2];
-					mVoxelSelectionUI.Apply(aState, Kind);
-					aState.ClearTextFocus = true;
-				}
-				
-				if (
-					(SDL.EventType)Event.Type == SDL.EventType.KeyDown
-					&& Event.Key.Key is SDL.Keycode.Return or SDL.Keycode.KpEnter
-					&& aState.Scene != null
-					&& aFocus == new tUIId("light-brightness")
-				)
-				{
-					mVoxelSceneEditor.ApplyLight(aState);
-					aState.ClearTextFocus = true;
-					Typing = false;
-				}
-				
-				if (
-					(SDL.EventType)Event.Type == SDL.EventType.KeyDown
-					&& Event.Key.Key is SDL.Keycode.Return or SDL.Keycode.KpEnter
-					&& aState.Scene != null
-					&& aFocus == new tUIId("scene-floor-number")
-				)
-				{
-					mVoxelSceneEditor.ApplyFloorNumber(aState);
-					aState.ClearTextFocus = true;
-					Typing = false;
-				}
-				
-				if (
-					(SDL.EventType)Event.Type == SDL.EventType.KeyDown
-					&& Event.Key.Key is SDL.Keycode.Return or SDL.Keycode.KpEnter
-					&& aState.Scene != null
-					&& aFocus == new tUIId("scene-base-height")
-				)
-				{
-					mVoxelSceneEditor.ApplyBaseHeight(aState);
-					aState.ClearTextFocus = true;
-					Typing = false;
-				}
-
-				if (
-					(SDL.EventType)Event.Type == SDL.EventType.KeyDown
-					&& Event.Key.Key is SDL.Keycode.Return or SDL.Keycode.KpEnter
-					&& aState.Scene != null
-					&& (
-						aFocus == new tUIId("scene-x")
-						|| aFocus == new tUIId("scene-y")
-						|| aFocus == new tUIId("scene-z")
-					)
-				)
-				{
-					mVoxelSceneEditor.Place(aState, true);
-					aState.ClearTextFocus = true;
-					Typing = false;
+					mVoxelShortcuts.ConfirmField(aState, Field.Value);
+					if (aState.ClearTextFocus) { Typing = false; aFocus = null; }
 				}
 
 				continue;
@@ -612,6 +609,7 @@ public static class mVoxelEditorWin
 			switch ((SDL.EventType)Event.Type)
 			{
 				case SDL.EventType.WindowFocusLost:
+				aState.Chrome.ToolPress = null;
 				mVoxelCursor.Restore(aState);
 				// Losing focus cancels a drag; it must not commit a selection on the sidebar.
 				mVoxelPointer.Cancel(aState);
@@ -624,6 +622,7 @@ public static class mVoxelEditorWin
 				mVoxelNavigation.EndPan(aState);
 
 				mVoxelAssetDock.CancelDrag(aState);
+				mVoxelProcedural.CancelDrag(aState);
 				
 				if (aState.Scene != null)
 				{
@@ -638,12 +637,14 @@ public static class mVoxelEditorWin
 				MoveMouse(Event.Motion.X, Event.Motion.Y);
 				mVoxelPointer.Motion(aState, Event.Motion.X / aContext.Scale, Event.Motion.Y / aContext.Scale);
 				mVoxelAssetDock.Motion(aState, aContext, Event.Motion.X, Event.Motion.Y);
+				mVoxelProcedural.Motion(aState, aContext, Event.Motion.X, Event.Motion.Y);
 				break;
 				case SDL.EventType.MouseButtonDown:
 				case SDL.EventType.MouseButtonUp:
 				{
-					var Inside = MoveMouse(Event.Button.X, Event.Button.Y);
 					var Down = (SDL.EventType)Event.Type == SDL.EventType.MouseButtonDown;
+					if (mVoxelMouseBindings.Event(aState, aContext, Event)) { break; }
+					var Inside = MoveMouse(Event.Button.X, Event.Button.Y, aStartingGesture: Down);
 					
 					if (Inside && Down)
 					{
@@ -651,6 +652,8 @@ public static class mVoxelEditorWin
 						aState.ClearTextFocus = true;
 					}
 					
+					if (mVoxelProcedural.Button(aState, aContext, Event.Button, Down, Inside)) { break; }
+
 					if (mVoxelAssetDock.Button(aState, aContext, Event.Button, Down, Inside))
 					{
 						break;
@@ -673,6 +676,7 @@ public static class mVoxelEditorWin
 					break;
 				}
 				case SDL.EventType.MouseWheel:
+				if (aState.Selection.Transform != null || aState.MeshImport?.Drag != null || aState.Procedural.Draft?.Drag != null) { break; }
 
 				if (
 					SDL.RenderCoordinatesFromWindow(
@@ -692,7 +696,14 @@ public static class mVoxelEditorWin
 						break;
 					}
 
-					if (mVoxelAssetDock.Visible(aState) && WheelX >= cSidebarWidth + aViewportSize.X)
+					if (aContext.State.ElementRectsPrev.TryGetValue(new("document-panel-scroll"), out var PanelScroll) && PanelScroll.Contains((WheelX, WheelY)))
+					{
+						var Scroll = aState.Panels.Current;
+						Scroll.Value = Math.Clamp(Scroll.Value - Amount, 0, Scroll.Maximum);
+						break;
+					}
+
+					if (mVoxelAssetDock.Visible(aState) && WheelX >= mVoxelEditorLayout.Left(aState) + aViewportSize.X)
 					{
 						if (mVoxelReferencesView.Available(aState) && aContext.State.ElementRectsPrev.TryGetValue(new("reference-panel"), out var References) && References.Contains((WheelX, WheelY)))
 						{
@@ -722,7 +733,7 @@ public static class mVoxelEditorWin
 						break;
 					}
 
-					if (WheelX >= 0 && WheelX < cSidebarWidth)
+					if (WheelX >= 0 && WheelX < mVoxelEditorLayout.Left(aState))
 					{
 						if (
 							aContext.State.ElementRectsPrev.TryGetValue(new("sidebar-general"), out var General)
@@ -816,10 +827,10 @@ public static class mVoxelEditorWin
 						break;
 					}
 
-					var Digit = (tInt32)Event.Key.Key - '1';
+					var Digit = Event.Key.Key == (SDL.Keycode)'0' ? 9 : (tInt32)Event.Key.Key - '1';
 					if (!Typing && mVoxelLayers.Key(aState, Event.Key.Key)) { break; }
 					
-					if (Digit is >= 0 and < 9 && aState.Scene == null)
+					if (Digit is >= 0 and < 10 && !Typing && !aState.AltDown)
 					{
 						if (!Event.Key.Repeat)
 						{
@@ -869,6 +880,8 @@ public static class mVoxelEditorWin
 						mVoxelZoomUI.BeginSmooth(aState);
 						break;
 						case SDL.Keycode.Delete or SDL.Keycode.Backspace:
+						if (aState.Procedural.Draft != null) { mVoxelProcedural.Cancel(aState); break; }
+						
 						if (aState.Scene != null)
 						{
 							mVoxelSceneEditor.Remove(aState);
@@ -961,9 +974,10 @@ public static class mVoxelEditorWin
 			}
 		}
 
+		mVoxelSurfacePaint.Apply(aState);
 		Editor.RenderEnv._Update();
 
-		tBool MoveMouse(tReal32 aX, tReal32 aY, (tV2 Size, tInt32 Step, tInt32 Samples)? aSceneLayout = null)
+		tBool MoveMouse(tReal32 aX, tReal32 aY, (tV2 Size, tInt32 Step, tInt32 Samples)? aSceneLayout = null, tBool aStartingGesture = false)
 		{
 			aState.Mouse = (aX, aY);
 			
@@ -975,7 +989,7 @@ public static class mVoxelEditorWin
 			
 			var Size = aSceneLayout?.Size ?? aState.Editor.Canvas.Size;
 			var Zoom = aSceneLayout is { } Layout ? Layout.Step > 1 ? 1f / Layout.Samples : aState.ViewZoom : aState.DisplayZoom;
-			var Origin = V2(cSidebarWidth, cTabHeight);
+			var Origin = mVoxelEditorLayout.Origin(aState);
 			var PaneInside = true;
 			
 			if (mVoxelQuadView.Enabled(aState))
@@ -995,6 +1009,12 @@ public static class mVoxelEditorWin
 			&& Y >= Origin.Y
 			&& X < Origin.X + aViewportSize.X
 			&& Y < Origin.Y + aViewportSize.Y;
+
+			// Toolbar controls receive clicks at their last displayed positions.
+			if (aStartingGesture && aContext.State.ElementRectsPrev.TryGetValue(new("tool-shortcuts"), out var PreviousTools) && PreviousTools.Contains((X, Y)))
+			{
+				Inside = false;
+			}
 			
 			var Pos = Inside
 			? V2((tInt32)MathF.Floor((X - Offset.X) / Zoom), (tInt32)MathF.Floor((Y - Offset.Y) / Zoom))
@@ -1013,8 +1033,10 @@ public static class mVoxelEditorWin
 			}
 			
 			mVoxelLayers.Mouse(aState, X, Y, Origin, aViewportSize, PaneInside && X >= Origin.X && Y >= Origin.Y && X < Origin.X + aViewportSize.X && Y < Origin.Y + aViewportSize.Y);
+			aState.Selection.MouseLocal = new(X - Origin.X, Y - Origin.Y);
+			aState.Selection.MouseInside = Inside;
 
-			if (aState.Scene == null)
+			if (aState.Scene == null && !mVoxelSurfacePaint.Active(aState))
 			{
 				Update(aState, new tMouseMove(Pos));
 			}
@@ -1056,12 +1078,44 @@ public static class mVoxelEditorWin
 		return (Size, Step, 1);
 	}
 
-	internal static unsafe void RenderFrame(tWindowState aState, mUIContext.tUIContext aContext, tV2 aViewportSize)
+	internal static void RenderFrame(tWindowState aState, mUIContext.tUIContext aContext, tV2 aViewportSize, tReal64? aAnimationTime = null)
+	{
+		var Source = aState.Editor.TargetBlock;
+		if (aState.Procedural.Draft is { } Draft) { aState.Editor.TargetBlock = Draft.Preview; }
+		
+		try { RenderFrameCore(aState, aContext, aViewportSize, aAnimationTime); }
+		finally { aState.Editor.TargetBlock = Source; }
+	}
+
+	private static void RenderFrameCore(tWindowState aState, mUIContext.tUIContext aContext, tV2 aViewportSize, tReal64? aAnimationTime)
 	{
 		var Start = Stopwatch.GetTimestamp();
+		var Timings = aState.FrameTimings;
+		using var Frame = Timings.Measure(mVoxelFrameTimings.tPhase.Render);
+		using (Timings.Measure(Animation)) { mVoxelAnimationEditor.AdvanceScene(aState, aAnimationTime); }
 		ref var Editor = ref aState.Editor;
+		Editor.RenderEnv.LightColors = aState.Scene?.Data.Lighting?.Colors ?? aState.Settings.LightColors;
+		var Display = mVoxelDisplaySettings.Active(aState);
+		Editor.RenderEnv.SmoothingEnabled = Display.Smoothing;
+		Editor.ShowSmoothing = aState.Scene == null && Display.Smoothing;
 		Editor.RenderEnv._Update();
 		mVoxelQuadView.LockCamera(aState);
+		var Light = Editor.RenderEnv.LightDirection;
+
+		if (mVoxelEditorCommands.IsVoxelItem(aState))
+		{
+			Editor.RenderEnv.LightDirection = mVoxelView.LightForCamera(Editor.RenderEnv.Camera, Light);
+		}
+
+		try { RenderProjectedFrame(aState, aContext, aViewportSize, Display.DepthOutlines, Start); }
+		finally { Editor.RenderEnv.LightDirection = Light; }
+	}
+
+	private static unsafe void RenderProjectedFrame(tWindowState aState, mUIContext.tUIContext aContext, tV2 aViewportSize, tBool aDepthOutlines, tInt64 aStart)
+	{
+		var Timings = aState.FrameTimings;
+		ref var Editor = ref aState.Editor;
+		var PrepareStart = Stopwatch.GetTimestamp();
 
 		if (Editor.RenderEnv.Renderer is mGpuResidentRenderer.tRenderer Native && aState.Scene != null)
 		{
@@ -1091,9 +1145,12 @@ public static class mVoxelEditorWin
 		var OutputSize = Size / Layout.Samples;
 		Editor.RenderEnv.Camera.PixelStep = Layout.Step;
 		Editor.RenderEnv.Camera.PixelSamples = Layout.Samples;
+		Timings.Add(ScenePrepare, PrepareStart);
 		
 		if (mVoxelLayers.Active(aState))
 		{
+			using var Timing = Timings.Measure(Layers);
+
 			try { mVoxelLayers.Render(aState, aContext, Size, aViewportSize); }
 			catch (Exception Error) when (Editor.RenderEnv.Renderer is mGpuResidentRenderer.tRenderer && Error is InvalidOperationException or NotSupportedException)
 			{
@@ -1101,26 +1158,24 @@ public static class mVoxelEditorWin
 				mVoxelLayers.Render(aState, aContext, Size, aViewportSize);
 			}
 			
-			aState.RenderMilliseconds = Stopwatch.GetElapsedTime(Start).TotalMilliseconds;
+			aState.RenderMilliseconds = Stopwatch.GetElapsedTime(aStart).TotalMilliseconds;
 			return;
 		}
 		
 		Editor.RenderEnv.DepthOutlineCursor = aState.Scene == null ? Editor.MousePos : null;
 		
-		Editor.RenderEnv.DepthOutlineThreshold = aState.Settings.Profile(mVoxelDisplaySettings.Document(aState)).DepthOutlines
-		&& (aState.Scene != null || !(Editor.ShowSmoothing && CustomColors(Editor.TargetBlock).Smoothing))
-		? mDepthOutlines.Threshold(Editor.RenderEnv.Camera) : 0;
+		Editor.RenderEnv.DepthOutlineThreshold = aDepthOutlines ? mDepthOutlines.Threshold(Editor.RenderEnv.Camera) : 0;
 		
 		Editor.RenderEnv.DepthOutlineRadius256 = mDepthOutlines.Radius256(Editor.RenderEnv.PatternScale, Layout.Step);
 		
-		mVoxelSceneEditor.PrepareLights(aState, Size);
+		using (Timings.Measure(PointLights)) { mVoxelSceneEditor.PrepareLights(aState, Size); }
 
 		if (Editor.RenderEnv.Renderer is mGpuResidentRenderer.tRenderer Resident)
 		{
 			try
 			{
 				mVoxelNativeView.Render(aState, aContext, Resident, Size);
-				aState.RenderMilliseconds = Stopwatch.GetElapsedTime(Start).TotalMilliseconds;
+				aState.RenderMilliseconds = Stopwatch.GetElapsedTime(aStart).TotalMilliseconds;
 				return;
 			}
 			catch (Exception Error) when (Error is InvalidOperationException or NotSupportedException)
@@ -1180,6 +1235,7 @@ public static class mVoxelEditorWin
 			DrawPixels();
 		}
 
+		using var OutputTiming = Timings.Measure(SoftwareOutput);
 		var Presented = aState.Pixels;
 		
 		if (Layout.Samples == 2)
@@ -1201,7 +1257,7 @@ public static class mVoxelEditorWin
 			}
 		}
 
-		aState.RenderMilliseconds = Stopwatch.GetElapsedTime(Start).TotalMilliseconds;
+		aState.RenderMilliseconds = Stopwatch.GetElapsedTime(aStart).TotalMilliseconds;
 
 		void DisableNative(Exception aError)
 		{
@@ -1215,6 +1271,7 @@ public static class mVoxelEditorWin
 		void DrawPixels()
 		{
 			tBool[]? Selected = null;
+			var GeometryStart = Stopwatch.GetTimestamp();
 			
 			if (aState.Scene == null)
 			{
@@ -1225,7 +1282,9 @@ public static class mVoxelEditorWin
 				mVoxelSceneEditor.Render(aState, aViewportSize);
 			}
 
-			Array.Fill(aState.Pixels, unchecked((tInt32)0xffffffff));
+			Timings.Add(SoftwareGeometry, GeometryStart);
+			using var Timing = Timings.Measure(SoftwareShade);
+			Array.Fill(aState.Pixels, mVoxelLightingUI.Packed(aState.Settings.BackgroundColor));
 
 			fixed (tInt32* Pixels = aState.Pixels)
 			{

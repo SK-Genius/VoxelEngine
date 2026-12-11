@@ -1,15 +1,31 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using ImGUI;
 using ImGUI.SDL3;
 using static mVoxelEditor;
 using static mVoxelEditorWin;
 using static mVoxelRenderer;
+using static mVoxelFrameTimings.tPhase;
 
 internal static class mVoxelEditorUI
 {
-	internal static void Draw(tWindowState aState, mUIContext.tUIContext aContext, mUIInput.tSnapshot aInput)
+	internal static void Draw(tWindowState aState, mUIContext.tUIContext aContext, mUIInput.tSnapshot aInput, tBool aCaptureReport = true)
 	{
+		while (aState.MeshDrops.TryDequeue(out var PathName)) { mVoxelMeshImport.OpenDropped(aState, PathName); }
+		var Timings = aState.FrameTimings;
+		if (aState.WorkspaceTab != mVoxelWorkspace.tTab.Library) { aState.Library.ClearTools(); }
+		var Start = Stopwatch.GetTimestamp();
+		aInput = mVoxelAnimationEditor.Input(aState, aInput, aContext.State.Focus);
+		
+		if (mVoxelShortcuts.CanvasOwnsEnter(aState, aContext.State.Focus))
+		{
+			aInput = aInput with { KeysPressed = aInput.KeysPressed.Remove(SDL3.SDL.Keycode.Return).Remove(SDL3.SDL.Keycode.KpEnter) };
+		}
+		
+		mVoxelAnimationEditor.Tick(aState);
+		mVoxelMeshImport.Tick(aState);
+		
 		if (aState.Settings.Folder.Length == 0)
 		{
 			aState.Settings.Folder = aState.Settings.FolderText = aState.File.AssetsDirectory;
@@ -100,9 +116,12 @@ internal static class mVoxelEditorUI
 			}
 		}
 
+		Timings.Add(UiPrepare, Start);
+
 		DrawPanel(
 			aInput,
 			aContext,
+			Timings,
 			new(255, 255, 255),
 			aRoot =>
 			aRoot.With<mUIText.tStyle>(
@@ -116,18 +135,7 @@ internal static class mVoxelEditorUI
 					aRoot =>
 					{
 						mVoxelDocuments.DrawTabs(aRoot, aState, aContext);
-						var Root = aRoot.RequireOpenPanel();
-				
-						var ViewportSize = mV2.V2(
-							Math.Max(
-								1,
-								(tInt32)Root.Draw.Size.X - cSidebarWidth - (mVoxelAssetDock.Visible(aState) ? cAssetDockWidth : 0)
-							),
-							Math.Max(1, (tInt32)Root.Draw.Size.Y - cTabHeight - mVoxelTools.Height(aState) - mVoxelChrome.StatusHeight)
-						);
-				
-						aState.ViewportSize = ViewportSize;
-				
+						
 						if (aState.WorkspaceTab != mVoxelWorkspace.tTab.Document)
 						{
 							mVoxelWorkspace.Draw(aRoot, aState, aContext, aInput);
@@ -135,14 +143,23 @@ internal static class mVoxelEditorUI
 							mVoxelCursor.Draw(aRoot, aState, aContext);
 							return;
 						}
-				
-						mVoxelSidebar.Draw(aRoot, aState, aContext, aInput);
 
-						mVoxelAssetDock.Draw(aRoot, aState, aContext);
-						mVoxelTools.Draw(aRoot, aState);
+						var Root = aRoot.RequireOpenPanel();
+						aState.Layout.Size = mV2.V2((tInt32)Root.Draw.Size.X, (tInt32)Root.Draw.Size.Y);
+				
+						mVoxelPanels.Draw(aRoot, aState, aContext);
+						mVoxelSidebar.Draw(aRoot, aState);
+						var ViewportSize = mVoxelEditorLayout.Viewport(aState);
+						aState.ViewportSize = ViewportSize;
+
+						mVoxelAnimationEditor.Draw(aRoot, aState);
 						mVoxelQuadView.Layout(aState, ViewportSize);
 
-						ProcessInput(aState, aContext, ViewportSize, aRoot.RequireOpenPanel().State.Focus);
+						using (Timings.Measure(EditorInput))
+						{
+							ProcessInput(aState, aContext, ViewportSize, aRoot.RequireOpenPanel().State.Focus);
+						}
+
 						mVoxelShortcuts.ApplyFocus(aRoot, aState);
 						mVoxelEditorFiles.DrawDialog(aRoot, aState, aContext, aInput);
 						mVoxelQuadView.Layout(aState, ViewportSize);
@@ -161,10 +178,10 @@ internal static class mVoxelEditorUI
 							mUI.AddElementDraw(
 								aRoot.RequireOpenPanel(),
 								new(
-									(cSidebarWidth, cTabHeight),
+									(mVoxelEditorLayout.Left(aState), cTabHeight),
 									(ViewportSize.X, ViewportSize.Y),
 									new("viewport"),
-									[new mUICommands.tDrawTexture(Pos, (Size.X, Size.Y), aState.Texture, FlipVertical: true), ..mVoxelSelection.Overlay(aState, aState.Editor.RenderEnv.Camera, aState.Editor.Canvas.Size, aState.DisplayZoom, ViewportSize, aState.Editor.ViewCenter), ..mVoxelMissingAssets.Overlay(aState)]
+									[new mUICommands.tDrawTexture(Pos, (Size.X, Size.Y), aState.FilteredViews[4].Visible(aState.Texture), FlipVertical: true), ..mVoxelSelection.Overlay(aState, aState.Editor.RenderEnv.Camera, aState.Editor.Canvas.Size, aState.DisplayZoom, ViewportSize, aState.Editor.ViewCenter), ..mVoxelMeshGizmo.Overlay(aState, aState.Editor.RenderEnv.Camera, aState.Editor.Canvas.Size, aState.DisplayZoom, ViewportSize, aState.Editor.ViewCenter, 3), ..mVoxelShapeGizmo.Overlay(aState, aState.Editor.RenderEnv.Camera, aState.Editor.Canvas.Size, aState.DisplayZoom, ViewportSize, aState.Editor.ViewCenter, 3), ..mVoxelMissingAssets.Overlay(aState)]
 								)
 							)
 						);
@@ -179,6 +196,7 @@ internal static class mVoxelEditorUI
 							}
 						);
 				
+						mVoxelTools.Draw(aRoot, aState);
 						mVoxelChrome.DrawStatus(aRoot, aState);
 						mVoxelCursor.Draw(aRoot, aState, aContext);
 						mVoxelDocuments.Capture(aState);
@@ -187,185 +205,34 @@ internal static class mVoxelEditorUI
 			)
 		);
 		
-		mVoxelSettings.Save(aState);
-		mVoxelBugReports.AfterFrame(aState, aContext);
+		using (Timings.Measure(Settings)) { mVoxelSettings.Save(aState); }
+		if (aCaptureReport) { mVoxelBugReports.AfterFrame(aState, aContext); }
 	}
 
-	private static void DrawPanel(mUIInput.tSnapshot aInput, mUIContext.tUIContext aContext, tUIColor aClear, Action<mRef.tRef<tUIPanel>> aDraw)
+	private static void DrawPanel(mUIInput.tSnapshot aInput, mUIContext.tUIContext aContext, mVoxelFrameTimings aTimings, tUIColor aClear, Action<mRef.tRef<tUIPanel>> aDraw)
 	{
 		if (!SDL3.SDL.GetRenderDrawBlendMode(aContext.Renderer, out var Previous) || !SDL3.SDL.SetRenderDrawBlendMode(aContext.Renderer, SDL3.SDL.BlendMode.Blend)) { throw new InvalidOperationException(SDL3.SDL.GetError()); }
 		
-		try { mUI.CreatePanel(aInput, aContext, aClear, aDraw); }
+		var Start = Stopwatch.GetTimestamp();
+		var Present = Start;
+
+		try
+		{
+			mUI.CreatePanel(
+				aInput,
+				aContext,
+				aClear,
+				aPanel =>
+				{
+					aDraw(aPanel);
+					aTimings.Add(UiPanel, Start);
+					Present = Stopwatch.GetTimestamp();
+				}
+			);
+
+			aTimings.Add(SdlDrawAndPresent, Present);
+		}
 		finally { SDL3.SDL.SetRenderDrawBlendMode(aContext.Renderer, Previous); }
-	}
-
-	internal static void DrawSidebar(mRef.tRef<tUIPanel> aP, tWindowState aState, mUIContext.tUIContext aContext)
-	{
-		aP.AddText(mVoxelDocuments.TypeLabel(aState), aS => aS with { Color = new(160, 190, 211) });
-		mVoxelEditorFiles.DrawToolbar(aP, aState, aContext);
-		if (mVoxelEditorCommands.IsVoxelItem(aState)) { mVoxelLayers.Draw(aP, aState); }
-		if (mVoxelEditorCommands.IsVoxelItem(aState)) { mVoxelSelectionUI.Draw(aP, aState); }
-		if (aState.BugReports.LastSaved.Length > 0) { aP.AddText("Bug report saved (.Tasks)"); }
-
-		if (aState.Scene != null)
-		{
-			mVoxelSceneEditor.DrawSidebar(aP, aState);
-		}
-		else if (mVoxelEditorCommands.IsVoxelItem(aState))
-		{
-			mVoxelColorUI.Draw(aP, aState);
-			
-			aP.AddText("EDIT VOXEL ITEM");
-			
-			aP.AddListH(
-				S => S with { MinSpacing = 6 },
-				Row =>
-				{
-					var Mode = CustomColors(aState.Editor.TargetBlock).SmoothMode;
-					if (mVoxelChrome.Button(Row, aState, "model-smoothing", mVoxelIcons.tIcon.Smoothing, "Change smoothing mode", "Off / 3xShrink / 2xShrink / 3xStay / 2xExpand / 3xExpand | Saved with this voxel item", Mode != tSmoothingMode.Off, aCaption: "Smooth: " + SmoothingName(Mode))) { mVoxelEditorCommands.ToggleSmoothing(aState); }
-					if (mVoxelChrome.Button(Row, aState, "model-scale3-smooth", mVoxelIcons.tIcon.Scale3, "Smooth 3x Shrink", "Increase voxel resolution by 3 using Smooth 3x Shrink", aEnabled: mVoxelEditorCommands.CanScale3Smooth(aState), aCaption: "3x")) { mVoxelEditorCommands.Scale3Smooth(aState); }
-				}
-			);
-			
-			var CanScale = mVoxelEditorCommands.CanScale3Smooth(aState);
-
-			var Edge = aState.Editor.TargetBlock.GetLength(0);
-			
-			aP.AddText(
-				CanScale
-				? $"{Edge} -> {Edge * 3} voxels per edge"
-				: $"Max. source edge: {mVoxelSprite.cMaxEdge / 3} voxels"
-			);
-		}
-
-		
-
-		aState.ShowLighting = Section(aP, "lighting", "Lighting", aState.ShowLighting);
-
-		if (aState.ShowLighting)
-		{
-			aP.AddText("Direction");
-
-			aP.AddListH(
-				aS => aS with { MinSpacing = 4 },
-				aRow =>
-				{
-					if (mVoxelChrome.Button(aRow, aState, "light-left", mVoxelIcons.tIcon.Left, "Rotate light left", "Rotate light left | Middle-drag: rotate light"))
-					{
-						aState.LightDirection -= 1f / 37;
-						SetLight(aState);
-					}
-					
-					if (mVoxelChrome.Button(aRow, aState, "light-right", mVoxelIcons.tIcon.Right, "Rotate light right", "Rotate light right | Middle-drag: rotate light"))
-					{
-						aState.LightDirection += 1f / 37;
-						SetLight(aState);
-					}
-					
-					if (mVoxelChrome.Button(aRow, aState, "light-up", mVoxelIcons.tIcon.Up, "Raise light", "Raise light"))
-					{
-						aState.LightHeight = Math.Clamp(aState.LightHeight + 1f / 18, -1, 1);
-						SetLight(aState);
-					}
-					
-					if (mVoxelChrome.Button(aRow, aState, "light-down", mVoxelIcons.tIcon.Down, "Lower light", "Lower light"))
-					{
-						aState.LightHeight = Math.Clamp(aState.LightHeight - 1f / 18, -1, 1);
-						SetLight(aState);
-					}
-				}
-			);
-		}
-
-		aState.ShowDebug = Section(aP, "debug", "Diagnostics", aState.ShowDebug);
-
-		if (aState.ShowDebug)
-		{
-			mVoxelBugReports.DrawTools(aP, aState);
-			var Renderer = aState.Editor.RenderEnv.Renderer?.Name ?? "Software";
-			
-			for (var Start = 0; Start < Renderer.Length; Start += 34)
-			{
-				aP.AddText(Renderer.Substring(Start, Math.Min(34, Renderer.Length - Start)));
-			}
-			
-			aP.AddText($"Render: {aState.RenderMilliseconds:F1} ms");
-
-			var Modes = new[]
-			{
-				(tDebugRenderMode.None, "F1 Image"),
-				(tDebugRenderMode.Deep, "F2 Depth"),
-				(tDebugRenderMode.Normal, "F3 Normals"),
-				(tDebugRenderMode.Pos, "F4 Position"),
-				(tDebugRenderMode.PosBits, "F5 PosBits"),
-				(tDebugRenderMode.Pattern, "F6 Pattern"),
-				(tDebugRenderMode.Lightmap, "F8 Lightmap"),
-			};
-
-			for (var Row = 0; Row < (Modes.Length + 1) / 2; Row += 1)
-			{
-				var RowIndex = Row;
-
-				aP.AddListH(
-					aS => aS with { MinSpacing = 4 },
-					aRow =>
-					{
-						for (var Column = 0; Column < 2; Column += 1)
-						{
-							if (RowIndex * 2 + Column >= Modes.Length)
-							{
-								break;
-							}
-							
-							var (Mode, Label) = Modes[RowIndex * 2 + Column];
-
-							if (
-								aRow.AddButton(
-									new($"debug-{Mode}"),
-									Label,
-									aS =>
-									aS with
-									{
-										MinWidth = 136,
-										BackgroundStyle = aS.BackgroundStyle with
-										{
-											Color =
-											aState.Editor.DebugRenderMode == Mode
-											? new(30, 131, 188)
-											: new(35, 50, 63),
-										},
-									}
-								)
-							)
-							{
-								aState.Editor.DebugRenderMode = Mode;
-							}
-						}
-					}
-				);
-			}
-
-			var Mouse = aState.Editor.MousePos;
-			aP.AddText($"Pixel: {Mouse.X}, {Mouse.Y}");
-
-			if (aState.Scene == null && Mouse.IsInRange(mV2.V2(), aState.Editor.Canvas.Size - mV2.V2(1)))
-			{
-				var Pos = aState.Editor.Pick(Mouse);
-				aP.AddText($"Voxel: {Pos.X}, {Pos.Y}, {Pos.Z}");
-				var Pixel = aState.Editor.RenderEnv.GetPixel(aState.Editor.Canvas, Mouse);
-				aP.AddText($"Depth: {Pixel.Depth}");
-				aP.AddText($"Color value: {Pixel.Color.Value}");
-			}
-
-			for (var Start = 0; Start < aState.RendererError.Length; Start += 34)
-			{
-				aP.AddText(
-					aState.RendererError.Substring(Start, Math.Min(34, aState.RendererError.Length - Start)),
-					aS => aS with { Color = new(255, 128, 128) }
-				);
-			}
-		}
-
 	}
 
 	internal static tBool Section(mRef.tRef<tUIPanel> aP, tText aId, tText aLabel, tBool aOpen)

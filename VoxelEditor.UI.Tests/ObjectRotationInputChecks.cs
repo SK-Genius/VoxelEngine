@@ -21,7 +21,7 @@ internal static class ObjectRotationInputChecks
 		{
 			var Source = mVoxelSprite.Create(16);
 			for (var Z = 0; Z < 8; Z++) for (var Y = 0; Y < 5; Y++) for (var X = 0; X < 8; X++) { if (X < 3 || Z < 3) { Source[X, Y, Z] = RGB(3, 2, 1); } }
-			mVoxelSprite.Save(Path.Combine(Folder, "part_Item.vxx"), Source);
+			mVoxelSprite.Save(Path.Combine(Folder, "part_Item.van"), Source);
 			
 			var Child = new mVoxelEnvironment.tEnvironment
 			{
@@ -167,8 +167,7 @@ internal static class ObjectRotationInputChecks
 				Mouse(SDL.EventType.MouseMotion, (At.X + 24, At.Y));
 				Key(SDL.Keycode.Escape);
 				Mouse(SDL.EventType.MouseButtonUp, At);
-				Check(Scene.Data.Instances[0].Yaw == FineYaw && State.History.Index == History + 1 && !Scene.Dragging && Scene.Selected == -1, "Escape did not finish the rotation and deselect in one step.");
-				mVoxelHistory.Step(State);
+				Check(Scene.Data.Instances[0].Yaw == StartYaw && State.History.Index == History && !Scene.Dragging && Scene.Selected == 0, "Escape did not restore the original rotation and preserve selection.");
 				Draw();
 				At = Hit();
 				mVoxelMouseTools.Select(State, mVoxelMouseTools.tMode.Rotate);

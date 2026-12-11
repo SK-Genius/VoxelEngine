@@ -22,6 +22,7 @@ internal static class SmoothingModeChecks
 			foreach (var Native in new[] { false, true })
 			{
 				using var State = new tWindowState { Editor = mVoxelEditor.Create(V2(720, 640), 1), UIRenderer = aContext.Renderer, ShowAssets = false };
+				State.Settings.Voxel.DepthOutlines = State.Settings.VoxelSpace.DepthOutlines;
 				var Source = mVoxelSprite.Create(8);
 				
 				for (var X = 0; X < 8; X++)
@@ -33,7 +34,7 @@ internal static class SmoothingModeChecks
 				
 				var Original = Source.Cast<tColor>().ToArray();
 				State.File.AssetsDirectory = Folder;
-				mVoxelDocuments.Add(State, Source, Path.Combine(Folder, "modes_Test.vxx"));
+				mVoxelDocuments.Add(State, Source, Path.Combine(Folder, "modes_Test.van"));
 				State.Editor.MousePos = V2(-1);
 				State.Editor.RenderEnv._SetScale(1)._Update();
 				if (Native) { ToggleRenderer(State); }
@@ -56,7 +57,7 @@ internal static class SmoothingModeChecks
 					Check(CustomColors(mVoxelSprite.Load(State.File.Path!)).SmoothMode == Mode && !mVoxelEditorFiles.IsDirty(State), "Saving the selected mode failed.");
 					mVoxelZoomUI.BeginSmooth(State);
 					Draw();
-					Check(State.Editor.Canvas.Rgb.Cast<tInt32>().Any(a => a != 0), "Smooth mode produced no reduced sprite.");
+					Check(State.Editor.Canvas.Color.Cast<tColor>().Any(a => !a.IsEmpty()) && State.Editor.Canvas.Rgb.Cast<tInt32>().All(a => a == 0), "Smooth mode must produce a sprite in the source palette.");
 					
 					if (Native)
 					{
@@ -69,6 +70,21 @@ internal static class SmoothingModeChecks
 					Draw();
 					Previous = Mode;
 				}
+
+				var Before = State.Pixels.ToArray();
+				var Revision = State.Editor.Revision;
+				Click("panel-Display");
+				Click("display-profile-space");
+				Click("display-smoothing");
+				mVoxelZoomUI.BeginSmooth(State);
+				Draw();
+				Check(!State.Editor.ShowSmoothing && State.Pixels.SequenceEqual(Before), "Disabled smoothing still changed the voxel preview.");
+				Check(State.Editor.Revision == Revision && CustomColors(State.Editor.TargetBlock).SmoothMode == Previous, "The display switch modified the saved smoothing mode.");
+				Click("display-smoothing");
+				mVoxelZoomUI.BeginSmooth(State);
+				Draw();
+				Check(Software[Previous].SequenceEqual(State.Pixels), "Re-enabling smoothing did not restore the held preview.");
+				mVoxelZoomUI.EndSmooth(State);
 				
 				Click("model-smoothing");
 				Check(!CustomColors(State.Editor.TargetBlock).Smoothing, "Cycling past Expand3 must return to Off.");

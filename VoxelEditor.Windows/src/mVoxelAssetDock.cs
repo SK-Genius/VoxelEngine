@@ -60,7 +60,7 @@ internal static class mVoxelAssetDock
 	}
 
 	internal static IEnumerable<mVoxelAssets.tAsset> Items(tWindowState aState) =>
-	aState.Dock.Assets.Where(a => mVoxelItemFilter.Matches(aState.Dock.ItemType, a.IsGroup));
+	aState.Dock.Assets.Where(a => mVoxelItemFilter.Matches(aState.Dock.ItemType, a.Path));
 
 	internal static void CancelDrag(tWindowState aState)
 	{
@@ -194,7 +194,7 @@ internal static class mVoxelAssetDock
 	}
 
 	internal static tBool Visible(tWindowState aState) =>
-	aState.WorkspaceTab == mVoxelWorkspace.tTab.Document && (aState.Scene != null || mVoxelReferencesView.Available(aState) && aState.References.ShowDock);
+	aState.WorkspaceTab == mVoxelWorkspace.tTab.Document && (!aState.Layout.Compact || aState.Layout.PanelExpanded) && (aState.Panels.Active == mVoxelPanels.tPanel.Assets || aState.Scene != null && aState.Panels.Active == mVoxelPanels.tPanel.Properties);
 
 	internal static void Draw(mRef.tRef<tUIPanel> aRoot, tWindowState aState, mUIContext.tUIContext aContext)
 	{
@@ -205,248 +205,202 @@ internal static class mVoxelAssetDock
 		
 		Refresh(aState);
 		if (mVoxelReferencesView.Available(aState)) { mVoxelReferencesView.DrawDock(aRoot, aState, aContext); return; }
-		var Root = aRoot.RequireOpenPanel();
-		var Height = Root.Draw.Size.Y - cTabHeight - mVoxelTools.Height(aState) - mVoxelChrome.StatusHeight;
+		var Height = mVoxelEditorLayout.ContentHeight(aState);
 
-		using var Panel = new mRef.tRef<tUIPanel>(
-			Root with
-			{
-				Draw = new(
-					(Root.Draw.Size.X - cAssetDockWidth, cTabHeight),
-					(cAssetDockWidth, Height),
-					new("asset-dock"),
-					[new mUICommands.tFillRect(default, (cAssetDockWidth, Height), new(24, 30, 37))]
-				),
-				Input = aState.File.Dialog == mVoxelEditorFiles.tDialog.None ? Root.Input : mUIInput.tSnapshot.Empty,
-				AutomationRequests =
-				aState.File.Dialog == mVoxelEditorFiles.tDialog.None ? Root.AutomationRequests : [],
-				IsRoot = false,
-				Size = default,
-			}
-		);
-
-		Panel.With<mUIButton.tStyle>(
-			a => a with { PaddingX = 4, PaddingY = 4 },
-			aP =>
-			aP.AddListV(
-				a => a with { Padding = tUIPadding.All(12), MinSpacing = 6 },
+		mVoxelEditorLayout.Pane(
+			aRoot,
+			aState,
+			"asset-dock",
+			mVoxelEditorLayout.ContentX(aState),
+			mVoxelEditorLayout.ContentTop(aState),
+			cAssetDockWidth,
+			Height,
+			Panel => Panel.With<mUIButton.tStyle>(
+				a => a with { PaddingX = 4, PaddingY = 4 },
 				aP =>
-				{
-					if (aState.Scene is { } Scene)
+				aP.AddListV(
+					a => a with { Padding = tUIPadding.All(12), MinSpacing = 6 },
+					aP =>
 					{
-						var Linked = Scene.Linked.GetValueOrDefault(Scene.AssetId);
-						var Tags = mVoxelMetadata.Identity(Linked?.Asset);
-						var Content = aP.RequireOpenPanel();
-						var TextHeight = Content.GetStyle(() => mUIText.tStyle.Default).Resolve(Content).Height;
-						var MetadataHeight = mVoxelMetadata.Height(Tags, cAssetDockWidth - 24, Content);
-						var ButtonHeight = TextHeight + 8;
-						var TileWidth = (cAssetDockWidth - 36) / 2f;
+						if (aState.Scene is { } Scene)
+						{
+							mVoxelEditorFiles.DrawToolbar(aP, aState, aContext);
+							var Linked = Scene.Linked.GetValueOrDefault(Scene.AssetId);
+							var Tags = mVoxelMetadata.Identity(Linked?.Asset);
+							var Content = aP.RequireOpenPanel();
+							var TextHeight = Content.GetStyle(() => mUIText.tStyle.Default).Resolve(Content).Height;
+							var MetadataHeight = mVoxelMetadata.Height(Tags, cAssetDockWidth - 24, Content);
+							var ButtonHeight = TextHeight + 8;
+							var TileWidth = (cAssetDockWidth - 36) / 2f;
 						
-						// Keep the preview pinned at the same size in Items and Object,
-						// leaving room for the search controls and a row of item cards.
-						var Reserved = MetadataHeight + 3 * ButtonHeight + 2 * TextHeight
-						+ MathF.Max(16, TextHeight + 4) + MathF.Max(25, TextHeight + 4) + 72
-						+ TileWidth + 48 + 2 * (TextHeight - 8);
+							// Keep the preview pinned at the same size in Items and Object,
+							// leaving room for the search controls and a row of item cards.
+							var Reserved = MetadataHeight + 3 * ButtonHeight + 2 * TextHeight
+							+ MathF.Max(16, TextHeight + 4) + MathF.Max(25, TextHeight + 4) + 72
+							+ TileWidth + 48 + 2 * (TextHeight - 8);
 						
-						var PreviewHeight = Math.Clamp(Height - Reserved, 64, cAssetDockWidth - 24);
+							var PreviewHeight = Math.Clamp(Height - Reserved, 64, cAssetDockWidth - 24);
 						
-						mVoxelThumbnails.Draw(
-							aP,
-							Linked == null
-							? new() { Empty = true }
-							: (
-								aState.File.Dialog == mVoxelEditorFiles.tDialog.None
-								? aState.Previews.GetFile(aContext.Renderer, Linked.Asset.Path)
-								: aState.Previews.PeekFile(Linked.Asset.Path)
-							),
-							"scene-asset-preview",
-							Linked?.Asset.Name ?? "No item selected",
-							cAssetDockWidth - 24,
-							PreviewHeight
-						);
+							mVoxelThumbnails.Draw(
+								aP,
+								Linked == null
+								? new() { Empty = true }
+								: (
+									aState.File.Dialog == mVoxelEditorFiles.tDialog.None
+									? aState.Previews.GetFile(aContext.Renderer, Linked.Asset.Path)
+									: aState.Previews.PeekFile(Linked.Asset.Path)
+								),
+								"scene-asset-preview",
+								Linked?.Asset.Name ?? "No item selected",
+								cAssetDockWidth - 24,
+								PreviewHeight
+							);
 						
-						mVoxelMetadata.Draw(
-							aP,
-							"asset-metadata",
-							Tags,
-							cAssetDockWidth - 24,
-							MetadataHeight,
-							aState.PreviewTags
-						);
+							mVoxelMetadata.Draw(
+								aP,
+								"asset-metadata",
+								Tags,
+								cAssetDockWidth - 24,
+								MetadataHeight,
+								aState.PreviewTags
+							);
 
-						aP.AddListH(
-							a => a with { MinSpacing = 6 },
-							aRow =>
+						}
+
+						if (aState.Scene != null && aState.Dock.Inspector)
+						{
+							var Document = aState.Documents[aState.ActiveDocument].Id;
+
+							if (
+								aState.InspectorDocument != Document
+								|| aState.InspectorSelection != aState.Scene.Selected
+							)
 							{
-								if (aRow.AddButton(new("dock-items"), "Items"))
-								{
-									aState.Dock.Inspector = false;
-									aState.ShowAssets = true;
-								}
-								
-								if (aRow.AddButton(new("dock-inspector"), "Object"))
-								{
-									aState.Dock.Inspector = true;
-								}
+								aState.InspectorScroll = 0;
+								aState.InspectorDocument = Document;
+								aState.InspectorSelection = aState.Scene.Selected;
+							}
+
+							mVoxelScrollUI.Pane(
+								aP,
+								"selected-object",
+								cAssetDockWidth - 24,
+								Height - mVoxelScrollUI.ContentHeight(aP) - 24,
+								ref aState.InspectorScroll,
+								out aState.InspectorScrollMax,
+								aP =>
+								aP.AddListV(
+									a => a with { MinSpacing = 6 },
+									aP => mVoxelSceneEditor.DrawInspector(aP, aState)
+								)
+							);
+						
+							return;
+						}
+
+						aP.AddText(
+							$"{(aState.Scene?.Metrics ?? mVoxelMetrics.Read(aState.File.AssetsDirectory)).Meter} voxels = 1 m"
+						);
+					
+						var Query = aState.Dock.Query;
+						var ItemType = mVoxelItemFilter.Draw(aP, "dock-type-", aState.Dock.ItemType);
+					
+						if (ItemType != aState.Dock.ItemType)
+						{
+							aState.Dock.ItemType = ItemType;
+							aState.Dock.Scroll = 0;
+							CancelDrag(aState);
+						}
+					
+						aP.AddTextInput(
+							new("dock-filter"),
+							ref aState.Dock.Query,
+							"Name / Tags [tag]",
+							a =>
+							a with
+							{
+								Length = cAssetDockWidth - 24,
+								FieldHeight = 25,
 							}
 						);
-
-						if (!aState.ShowAssets)
+					
+						if (Query != aState.Dock.Query)
 						{
-							aState.Dock.Inspector = true;
-						}
-					}
-
-					if (aState.Scene != null && aState.Dock.Inspector)
-					{
-						var Document = aState.Documents[aState.ActiveDocument].Id;
-
-						if (
-							aState.InspectorDocument != Document
-							|| aState.InspectorSelection != aState.Scene.Selected
-						)
-						{
-							aState.InspectorScroll = 0;
-							aState.InspectorDocument = Document;
-							aState.InspectorSelection = aState.Scene.Selected;
+							aState.Dock.Scroll = 0;
 						}
 
-						mVoxelScrollUI.Pane(
-							aP,
-							"selected-object",
-							cAssetDockWidth - 24,
-							Height - mVoxelScrollUI.ContentHeight(aP) - 24,
-							ref aState.InspectorScroll,
-							out aState.InspectorScrollMax,
-							aP =>
-							aP.AddListV(
-								a => a with { MinSpacing = 6 },
-								aP => mVoxelSceneEditor.DrawInspector(aP, aState)
-							)
-						);
-						
-						return;
-					}
-
-					aP.AddText(
-						$"{(aState.Scene?.Metrics ?? mVoxelMetrics.Read(aState.File.AssetsDirectory)).Meter} voxels = 1 m"
-					);
-					
-					var Query = aState.Dock.Query;
-					var ItemType = mVoxelItemFilter.Draw(aP, "dock-type-", aState.Dock.ItemType);
-					
-					if (ItemType != aState.Dock.ItemType)
-					{
-						aState.Dock.ItemType = ItemType;
-						aState.Dock.Scroll = 0;
-						CancelDrag(aState);
-					}
-					
-					aP.AddTextInput(
-						new("dock-filter"),
-						ref aState.Dock.Query,
-						"Name / Tags [tag]",
-						a =>
-						a with
-						{
-							Length = cAssetDockWidth - 24,
-							FieldHeight = 25,
-						}
-					);
-					
-					if (Query != aState.Dock.Query)
-					{
-						aState.Dock.Scroll = 0;
-					}
-
-					aP.AddListH(
-						a => a with { MinSpacing = 4 },
-						aRow =>
-						{
-							foreach (
-								var Tag in mVoxelAssets.SuggestTags(Items(aState), aState.Dock.Query).Take(2)
-							)
+						aP.AddListH(
+							a => a with { MinSpacing = 4 },
+							aRow =>
 							{
-								if (
-									aRow.AddButton(
-										new("dock-tag-" + Tag),
-										"[" + (Tag.Length > 9 ? Tag[..7] + ".." : Tag) + "]"
-									)
+								foreach (
+									var Tag in mVoxelAssets.SuggestTags(Items(aState), aState.Dock.Query).Take(2)
 								)
 								{
-									aState.Dock.Query = mVoxelAssets.CompleteTag(aState.Dock.Query, Tag);
+									if (
+										aRow.AddButton(
+											new("dock-tag-" + Tag),
+											"[" + (Tag.Length > 9 ? Tag[..7] + ".." : Tag) + "]"
+										)
+									)
+									{
+										aState.Dock.Query = mVoxelAssets.CompleteTag(aState.Dock.Query, Tag);
+										aState.Dock.Scroll = 0;
+									}
+								}
+
+								if (mVoxelChrome.Button(aRow, aState, "dock-clear", mVoxelIcons.tIcon.Close, "Clear filter", "Clear the asset name and tag filter", aWidth: 28, aHeight: 28))
+								{
+									aState.Dock.Query = "";
 									aState.Dock.Scroll = 0;
 								}
 							}
+						);
 
-							if (aRow.AddButton(new("dock-clear"), "x"))
-							{
-								aState.Dock.Query = "";
-								aState.Dock.Scroll = 0;
-							}
-						}
-					);
-
-					var Assets = Items(aState)
-					.Where(a => mVoxelAssets.Matches(a, aState.Dock.Query))
-					.ToArray();
+						var Assets = Items(aState)
+						.Where(a => mVoxelAssets.Matches(a, aState.Dock.Query))
+						.ToArray();
 					
-					aP.AddText($"{Assets.Length} Items");
+						aP.AddText($"{Assets.Length} Items");
 
-					mVoxelScrollUI.Grid(
-						aP,
-						"dock-grid",
-						cAssetDockWidth - 24,
-						Height - mVoxelScrollUI.ContentHeight(aP) - 24,
-						Assets.Length,
-						2,
-						ref aState.Dock.Scroll,
-						out aState.Dock.ScrollMax,
-						(aCell, aIndex, aImageVisible) =>
-						{
-							var Asset = Assets[aIndex];
-							
-							var Image = aImageVisible
-							? aState.File.Dialog == mVoxelEditorFiles.tDialog.None
-							? aState.Thumbnails.GetFile(aContext.Renderer, Asset.Path)
-							: aState.Thumbnails.PeekFile(Asset.Path)
-							: new();
-							
-							if (
-								mVoxelThumbnails.DrawTile(
-									aCell,
-									Image,
-									("dock-item-" + Asset.Id, "dock-image-" + Asset.Id, "dock-choose-" + Asset.Id),
-									Asset.Name,
-									Asset.IsGroup ? $"{Asset.Id} .vgrp" : $"{Asset.Id} .vxx ({Asset.Edge}Â³)",
-									aCell.RequireOpenPanel().Draw.Size.X,
-									aState.Scene?.AssetId == Asset.Id,
-									true
-								)
-							)
+						mVoxelScrollUI.Grid(
+							aP,
+							"dock-grid",
+							cAssetDockWidth - 24,
+							Height - mVoxelScrollUI.ContentHeight(aP) - 24,
+							Assets.Length,
+							2,
+							ref aState.Dock.Scroll,
+							out aState.Dock.ScrollMax,
+							(aCell, aIndex, aImageVisible) =>
 							{
-								Choose(aState, Asset.Id);
+								var Asset = Assets[aIndex];
+							
+								var Image = aImageVisible
+								? aState.File.Dialog == mVoxelEditorFiles.tDialog.None
+								? aState.Thumbnails.GetFile(aContext.Renderer, Asset.Path)
+								: aState.Thumbnails.PeekFile(Asset.Path)
+								: new();
+							
+								if (
+									mVoxelThumbnails.DrawTile(
+										aCell,
+										Image,
+										("dock-item-" + Asset.Id, "dock-image-" + Asset.Id, "dock-choose-" + Asset.Id),
+										Asset.Name,
+										Asset.IsGroup ? $"{Asset.Id} .vgrp" : $"{Asset.Id} .van ({Asset.Edge}Ãƒâ€šÃ‚Â³)",
+										aCell.RequireOpenPanel().Draw.Size.X,
+										aState.Scene?.AssetId == Asset.Id,
+										true
+									)
+								)
+								{
+									Choose(aState, Asset.Id);
+								}
 							}
-						}
-					);
-				}
-			)
-		);
-
-		var Done = Panel.RequireOpenPanel();
-		
-		aRoot.Set(
-			mUI.AddElementDraw(
-				Root with
-				{
-					State = Done.State,
-					AutomationRequests =
-					aState.File.Dialog == mVoxelEditorFiles.tDialog.None
-					? Done.AutomationRequests
-					: Root.AutomationRequests,
-					FocusOrderCurrent = Done.FocusOrderCurrent,
-				},
-				Done.Draw
+						);
+					}
+				)
 			)
 		);
 	}

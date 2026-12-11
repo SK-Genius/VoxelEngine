@@ -21,7 +21,7 @@ internal static class EnvironmentChecks
 		try
 		{
 			Check(
-				mVoxelAssets.TryParse("abc12_Sofa_soft[Wohnen][Stoff].vxx", out var Parsed)
+				mVoxelAssets.TryParse("abc12_Sofa_soft[Wohnen][Stoff].van", out var Parsed)
 				&& Parsed.Id == "abc12"
 				&& Parsed.Name == "Sofa_soft"
 				&& Parsed.Tags.SequenceEqual(new[] { "wohnen", "stoff" }),
@@ -29,7 +29,7 @@ internal static class EnvironmentChecks
 			);
 			
 			Check(
-				!mVoxelAssets.TryParse("Sofa.vxx", out _) && !mVoxelAssets.TryParse("abc_Sofa[tag].venv", out _),
+				!mVoxelAssets.TryParse("Sofa.van", out _) && !mVoxelAssets.TryParse("abc_Sofa[tag].venv", out _),
 				"Non-assets were accepted as stable IDs."
 			);
 			
@@ -75,7 +75,7 @@ internal static class EnvironmentChecks
 				{
 					"{}",
 					"version=2\nassets:\ninstances:\n",
-					"assets:\n|0=x.vxx\ninstances:\n",
+					"assets:\n|0=x.van\ninstances:\n",
 					"assets:\n|0=x\n|1=X\ninstances:\n",
 					"assets:\n|0=x\ninstances:\n|0:\n||assetIndex=1\n||position=0,0,0\n",
 					"assets:\n|0=x\ninstances:\n|0:\n||assetIndex=0\n||position=0,0\n",
@@ -106,7 +106,7 @@ internal static class EnvironmentChecks
 
 				var Names = Enumerable
 				.Range(0, 40)
-				.Select(a => $"a{a:00}_Cube{a}[haus][test][{(a % 2 == 0 ? "holz" : "stein")}].vxx")
+				.Select(a => $"a{a:00}_Cube{a}[haus][test][{(a % 2 == 0 ? "holz" : "stein")}].van")
 				.ToArray();
 				
 				foreach (var Name in Names)
@@ -431,7 +431,7 @@ internal static class EnvironmentChecks
 					mVoxelAssets.TryParse(State.File.Path!, out var CopyAsset)
 					&& CopyAsset.Id != "a00"
 					&& mVoxelAssets.Index(DirectoryName).Count == 41,
-					"Copying a .vxx reused the original stable ID."
+					"Copying a .van reused the original stable ID."
 				);
 				
 				State.Editor.TargetBlock[0, 0, 0] = RGB(4, 0, 4);
@@ -463,21 +463,21 @@ internal static class EnvironmentChecks
 					"Renaming an asset broke its scene references."
 				);
 				
-				File.Move(Renamed, Path.Combine(DirectoryName, "a00_ExternalRename[holz].vxx"));
+				File.Move(Renamed, Path.Combine(DirectoryName, "a00_ExternalRename[holz].van"));
 				mVoxelDocuments.Activate(State, 3);
 				Draw();
 				Invoke("file-save");
 				
 				Check(
-					!File.Exists(Renamed) && State.File.Path!.EndsWith("a00_ExternalRename[holz].vxx"),
+					!File.Exists(Renamed) && State.File.Path!.EndsWith("a00_ExternalRename[holz].van"),
 					"Saving after an external rename recreated the old filename and duplicated its ID."
 				);
 				
 				var Count = State.Documents.Count;
-				OpenFile("a00_ExternalRename[holz].vxx");
+				OpenFile("a00_ExternalRename[holz].van");
 				
 				Check(
-					State.Documents.Count == Count && State.File.Path!.EndsWith("a00_ExternalRename[holz].vxx"),
+					State.Documents.Count == Count && State.File.Path!.EndsWith("a00_ExternalRename[holz].van"),
 					"External renaming duplicated the existing asset tab."
 				);
 				
@@ -497,7 +497,7 @@ internal static class EnvironmentChecks
 				mVoxelSceneEditor.Reload(State);
 				Draw();
 				Check(State.Scene.Error.Length == 0, "Restoring a missing asset did not repair the scene.");
-				var Duplicated = Path.Combine(DirectoryName, "a01_Duplicate[test].vxx");
+				var Duplicated = Path.Combine(DirectoryName, "a01_Duplicate[test].van");
 				File.Copy(Missing, Duplicated);
 				Reject(() => mVoxelAssets.Index(DirectoryName));
 				File.Delete(Duplicated);
@@ -514,7 +514,7 @@ internal static class EnvironmentChecks
 					"New did not create an empty environment tab."
 				);
 				
-				Invoke("dock-inspector");
+				Invoke("panel-Properties");
 				Invoke("scene-apply");
 				
 				Check(

@@ -22,7 +22,7 @@ internal static class LazyThumbnailChecks
 			
 			for (var I = 0; I < 200; I++)
 			{
-				mVoxelSprite.Save(Path.Combine(Folder, $"a{I:D3}_Item.vxx"), Voxels);
+				mVoxelSprite.Save(Path.Combine(Folder, $"a{I:D3}_Item.van"), Voxels);
 			}
 			
 			var ScenePath = Path.Combine(Folder, "Scene.venv");
@@ -104,7 +104,7 @@ internal static class LazyThumbnailChecks
 				
 				var Entries = Enumerable
 				.Range(0, 200)
-				.Select(I => Cache.GetFile(aContext.Renderer, Path.Combine(Folder, $"a{I:D3}_Item.vxx")))
+				.Select(I => Cache.GetFile(aContext.Renderer, Path.Combine(Folder, $"a{I:D3}_Item.van")))
 				.ToArray();
 				
 				foreach (var I in Enumerable.Range(0, 200))
@@ -112,7 +112,7 @@ internal static class LazyThumbnailChecks
 					Check(
 						ReferenceEquals(
 							Entries[I],
-							Cache.GetFile(aContext.Renderer, Path.Combine(Folder, $"a{I:D3}_Item.vxx"))
+							Cache.GetFile(aContext.Renderer, Path.Combine(Folder, $"a{I:D3}_Item.van"))
 						),
 						"Fast scrolling queued a duplicate lazy entry."
 					);
@@ -187,7 +187,7 @@ internal static class LazyThumbnailChecks
 				);
 				
 				Voxels[1, 1, 1] = RGB(1, 4, 0);
-				var ItemPath = Path.Combine(Folder, "a000_Item.vxx");
+				var ItemPath = Path.Combine(Folder, "a000_Item.van");
 				mVoxelSprite.Save(ItemPath, Voxels);
 				Cache.Invalidate(ItemPath);
 				var Updated = Cache.GetFileForValidation(aContext.Renderer, ScenePath);

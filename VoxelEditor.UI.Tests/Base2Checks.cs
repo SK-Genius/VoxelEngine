@@ -744,7 +744,7 @@ internal static class Base2Checks
 				var NewName = mVoxelEditorFiles.AssetPath(State, "Test", true);
 				
 				Check(
-					Path.GetFileName(NewName).StartsWith("binarytest_") && NewName.EndsWith(".vxx"),
+					Path.GetFileName(NewName).StartsWith("binarytest_") && NewName.EndsWith(".van"),
 					"Saving a binary model drops its stable ID."
 				);
 				

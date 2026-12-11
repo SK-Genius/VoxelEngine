@@ -1,5 +1,6 @@
 using ImGUI;
 using ImGUI.SDL3;
+using System.Linq;
 
 internal static class mVoxelItemFilter
 {
@@ -8,6 +9,7 @@ internal static class mVoxelItemFilter
 		All,
 		Voxels,
 		Groups,
+		Scenes,
 	}
 
 	private static readonly (tKind Kind, tText Label)[] cOptions =
@@ -15,17 +17,19 @@ internal static class mVoxelItemFilter
 		(tKind.All, "All"),
 		(tKind.Voxels, "Voxel"),
 		(tKind.Groups, "Groups"),
+		(tKind.Scenes, "Scenes"),
 	];
 
-	internal static tBool Matches(tKind aKind, tBool aGroup) =>
+	internal static tBool Matches(tKind aKind, tText aPath) =>
 	aKind switch
 	{
-		tKind.Voxels => !aGroup,
-		tKind.Groups => aGroup,
+		tKind.Voxels => mVoxelSprite.IsFile(aPath),
+		tKind.Groups => mVoxelGroups.IsGroup(aPath),
+		tKind.Scenes => !mVoxelGroups.IsGroup(aPath) && mVoxelEnvironment.IsEnvironment(aPath),
 		_ => true,
 	};
 
-	internal static tKind Draw(mRef.tRef<tUIPanel> aPanel, tText aPrefix, tKind aKind)
+	internal static tKind Draw(mRef.tRef<tUIPanel> aPanel, tText aPrefix, tKind aKind, tBool aIncludeScenes = false)
 	{
 		var Selected = aKind;
 		
@@ -33,7 +37,7 @@ internal static class mVoxelItemFilter
 			a => a with { MinSpacing = 6 },
 			aRow =>
 			{
-				foreach (var (Kind, Label) in cOptions)
+				foreach (var (Kind, Label) in cOptions.Take(aIncludeScenes ? cOptions.Length : cOptions.Length - 1))
 				{
 					if (
 						aRow.AddButton(

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using static mV3;
 
 public static class mVoxelEnvironmentJNI
 {
@@ -20,7 +21,8 @@ public static class mVoxelEnvironmentJNI
 			"voxelsPerMeter",
 			"gridStep",
 			"roomHeight",
-			"storeyHeight"
+			"storeyHeight",
+			"lighting"
 		);
 		
 		mJNI.tEntry Required(tText aKey) =>
@@ -37,10 +39,25 @@ public static class mVoxelEnvironmentJNI
 			GridStep = OptionalInteger(Fields, "gridStep", aSource),
 			RoomHeight = OptionalInteger(Fields, "roomHeight", aSource),
 			StoreyHeight = OptionalInteger(Fields, "storeyHeight", aSource),
+			Lighting = Fields.TryGetValue("lighting", out var Light) ? Lighting(Light, aSource) : null,
 		};
 
 		mVoxelEnvironment.Validate(Result);
 		return Result;
+	}
+
+	private static mVoxelEnvironment.tSceneLighting Lighting(mJNI.tEntry aEntry, tText aSource)
+	{
+		var Fields = Record(aEntry.Lines, aSource, "ambient", "directional", "direction");
+		return new(new(RequiredVector("ambient"), RequiredVector("directional")), RequiredVector("direction"));
+
+		tV3 RequiredVector(tText aKey)
+		{
+			if (!Fields.TryGetValue(aKey, out var Entry)) { throw Error(aEntry, aSource, $"Missing '{aKey}'."); }
+			var Parts = Integers(Entry, aSource);
+			if (Parts.Length != 3) { throw Error(Entry, aSource, "Expected three integers."); }
+			return V3(Parts[0], Parts[1], Parts[2]);
+		}
 	}
 
 	private static mVoxelEnvironment.tInstance Instance(mJNI.tEntry aEntry, tText aSource)
@@ -51,6 +68,7 @@ public static class mVoxelEnvironmentJNI
 			"assetIndex",
 			"position",
 			"rotation",
+			"frame",
 			"tilt",
 			"yaw",
 			"mirrorX",
@@ -69,6 +87,7 @@ public static class mVoxelEnvironmentJNI
 			AssetIndex = Integer(Required("assetIndex"), aSource),
 			Position = Integers(Required("position"), aSource),
 			Rotation = OptionalInteger(Fields, "rotation", aSource) ?? 0,
+			Frame = OptionalInteger(Fields, "frame", aSource) ?? 0,
 			Tilt = OptionalInteger(Fields, "tilt", aSource) ?? 0,
 			Yaw = Fields.TryGetValue("yaw", out var Yaw) && tReal32.TryParse(mJNI.ToText(Yaw.Lines), NumberStyles.Float, cCulture, out var Angle)
 			? Angle : Fields.ContainsKey("yaw") ? throw Error(Fields["yaw"], aSource, "Expected a decimal angle.") : 0,
@@ -200,6 +219,9 @@ public static class mVoxelEnvironmentJNI
 				Scalar("", aKey, Value);
 			}
 		}
+
+		void Vector(tText aKey, tV3 aValue) =>
+		Scalar("|", aKey, FormattableString.Invariant($"{aValue.X},{aValue.Y},{aValue.Z}"));
 		
 		if (aEnvironment.FloorHeights is { } Floors)
 		{
@@ -210,6 +232,15 @@ public static class mVoxelEnvironmentJNI
 		Optional("gridStep", aEnvironment.GridStep);
 		Optional("roomHeight", aEnvironment.RoomHeight);
 		Optional("storeyHeight", aEnvironment.StoreyHeight);
+
+		if (aEnvironment.Lighting is { } SceneLight)
+		{
+			Text.Append("lighting:\n");
+			Vector("ambient", SceneLight.Colors.Ambient);
+			Vector("directional", SceneLight.Colors.Directional);
+			Vector("direction", SceneLight.Direction);
+		}
+
 		Text.Append("assets:\n");
 		
 		for (var Index = 0; Index < aEnvironment.Assets.Count; Index += 1)
@@ -226,6 +257,7 @@ public static class mVoxelEnvironmentJNI
 			Scalar("||", "assetIndex", Instance.AssetIndex);
 			Scalar("||", "position", tText.Join(',', Instance.Position.Select(a => a.ToString(cCulture))));
 			Scalar("||", "rotation", Instance.Rotation);
+			if (Instance.Frame != 0) { Scalar("||", "frame", Instance.Frame); }
 			
 			if (Instance.Yaw != 0) { Scalar("||", "yaw", Instance.Yaw.ToString("R", cCulture)); }
 			

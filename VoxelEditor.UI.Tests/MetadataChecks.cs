@@ -22,7 +22,7 @@ internal static class MetadataChecks
 			var Name = "Vollstaendiger_Objektname_mit_mehreren_Woertern_und_einem_langen_Ende";
 			var Tags = Enumerable.Range(1, 16).Select(a => "merkmal" + a.ToString("00")).ToArray();
 			var PathName = Path.Combine(Folder, mVoxelAssets.FileName("a", Name, Tags, 4));
-			var EmptyPath = Path.Combine(Folder, "b_OhneTags.vxx");
+			var EmptyPath = Path.Combine(Folder, "b_OhneTags.van");
 			var GroupPath = Path.Combine(Folder, "g_Gruppe[gruppe][wohnen].vgrp");
 			var ScenePath = Path.Combine(Folder, "Szenenname[beispiel][szene].venv");
 			var Source = mVoxelSprite.Create(4);
@@ -90,17 +90,15 @@ internal static class MetadataChecks
 				Invoke("tab-plus");
 				var Count = State.Documents.Count;
 				
-				foreach (var Entry in new[] { (false, PathName, Name, "ID: a\n" + ExpectedTags), (true, ScenePath, "Szenenname", "ID: not assigned\nTags: [beispiel] [szene]"), (false, GroupPath, "Gruppe", "ID: g\nTags: [gruppe] [wohnen]"), (false, EmptyPath, "OhneTags", "ID: b\nTags: none") })
+				foreach (var (Path, ExpectedName, Expected) in new[] { (PathName, Name, Tags), (ScenePath, "Szenenname", new[] { "beispiel", "szene" }), (GroupPath, "Gruppe", new[] { "gruppe", "wohnen" }), (EmptyPath, "OhneTags", Array.Empty<tText>()) })
 				{
-					Invoke(mVoxelLibrary.Id(Entry.Item1, Entry.Item2) + "-select");
-					Text("library-selection-details-text", "Name: " + Entry.Item3 + "\n" + Entry.Item4);
-					var Footer = aContext.State.ElementRectsPrev[new("library-selection-details")];
-					var Items = aContext.State.ElementRectsPrev[new("library-items")];
-					SDL.GetCurrentRenderOutputSize(aContext.Renderer, out _, out var H);
-					Check(Footer.Pos.Y >= Items.Pos.Y + Items.Size.Y && Footer.Pos.Y + Footer.Size.Y <= H / aContext.Scale, $"Library footer overlaps the items or leaves the window: footer={Footer}, items={Items}, height={H / aContext.Scale}.");
+					Invoke(mVoxelLibrary.Id(Path) + "-select");
+					Check(aContext.UIAutomation.Nodes.Any(a => a.Id == new tUIId("library-edit-name") && a.Value == ExpectedName), "The dock did not show the selected name.");
+					var TagsInDock = aContext.State.ElementRectsPrev.Keys.Where(a => a.Value.StartsWith("library-edit-tag-remove-")).Select(a => a.Value["library-edit-tag-remove-".Length..]);
+					Check(TagsInDock.ToHashSet().SetEquals(Expected), "The dock did not show the selected tags.");
 				}
 				
-				Invoke(mVoxelLibrary.Id(false, PathName) + "-select");
+				Invoke(mVoxelLibrary.Id(PathName) + "-select");
 				Capture("metadata-library-" + Native);
 				Check(State.Documents.Count == Count && !State.History.CanUndo, "Library metadata selection edited or opened a document.");
 

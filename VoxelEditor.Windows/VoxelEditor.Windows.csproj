@@ -21,10 +21,23 @@
 		/>
 	</ItemGroup>
 	<ItemGroup>
+		<ProjectReference Include="../plugin/shapes/Sphere/VoxelShape.Sphere.csproj" ReferenceOutputAssembly="false" OutputItemType="ShapePlugin" />
+		<ProjectReference Include="../plugin/shapes/Box/VoxelShape.Box.csproj" ReferenceOutputAssembly="false" OutputItemType="ShapePlugin" />
+		<ProjectReference Include="../plugin/shapes/Cylinder/VoxelShape.Cylinder.csproj" ReferenceOutputAssembly="false" OutputItemType="ShapePlugin" />
+		<ProjectReference Include="../plugin/shapes/Cone/VoxelShape.Cone.csproj" ReferenceOutputAssembly="false" OutputItemType="ShapePlugin" />
+	</ItemGroup>
+	<Target Name="PublishShapePlugins" AfterTargets="Publish">
+		<Copy SourceFiles="@(ShapePlugin)" DestinationFolder="$(PublishDir)plugin/shapes" SkipUnchangedFiles="true" />
+	</Target>
+	<Target Name="CopyShapePlugins" AfterTargets="Build">
+		<Copy SourceFiles="@(ShapePlugin)" DestinationFolder="$(OutDir)plugin/shapes" SkipUnchangedFiles="true" />
+	</Target>
+	<ItemGroup>
 		<PackageReference Include="SDL3-CS.Native" Version="3.3.7" />
 		<InternalsVisibleTo Include="VoxelEditor.UI.Tests" />
 		<Content Include="UI/EditorIcons.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 		<Content Include="UI/EditorIcons.jni" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+		<Content Include="../VoxelRenderer/HQ3x-LICENSE.txt" Link="HQ3x-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 		<Content
 			Include="../GUI_Lib/ASCII_Pixelfont_34.bmp"
 			Link="ASCII_Pixelfont_34.bmp"

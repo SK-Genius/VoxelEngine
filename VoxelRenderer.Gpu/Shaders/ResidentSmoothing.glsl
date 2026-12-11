@@ -1,5 +1,5 @@
 uniform ivec3 smoothDimensions, smoothSize, smoothOutputSize, smoothOutputOffset;
-uniform int smoothingColors, smoothingMode, smoothingScale;
+uniform int smoothingMode, smoothingScale;
 uniform int strictSampleCount, strictPatternCount;
 uniform int smoothSubcellCount, smoothCornerCount, smoothStayCount;
 
@@ -14,7 +14,8 @@ int sourceCell(ivec3 local) {
 bool sourceFilled(ivec3 p) { return (sourceCell(p) & 127) != 0; }
 
 // Virtual Scale3Smooth: no 27-times-larger voxel buffer is allocated or copied.
-int shrinkColor(ivec3 q, ivec3 delta) {
+int shrinkColor(ivec3 q, ivec3 delta, out ivec3 source) {
+	source = q;
 	int c = sourceCell(q);
 	bool empty = (c & 127) == 0;
 	if (empty && any(equal(delta, ivec3(0)))) return 0;
@@ -26,7 +27,9 @@ int shrinkColor(ivec3 q, ivec3 delta) {
 		int a = sourceCell(q + ivec3(delta.x, 0, 0));
 		int b = sourceCell(q + ivec3(0, delta.y, 0));
 		int d = sourceCell(q + ivec3(0, 0, delta.z));
-		return a == b || a == d ? a : b == d ? b : 0;
+		if (a == b || a == d) { source = q + ivec3(delta.x, 0, 0); return a; }
+		if (b == d) { source = q + ivec3(0, delta.y, 0); return b; }
+		return 0;
 	}
 	if (x && y && z) return c;
 	int axes = int(delta.x != 0) + int(delta.y != 0) + int(delta.z != 0);
@@ -37,24 +40,28 @@ int shrinkColor(ivec3 q, ivec3 delta) {
 	return 0;
 }
 
-int smoothColor(ivec3 q, ivec3 delta, ivec4 clip) {
+int smoothColor(ivec3 q, ivec3 delta, ivec4 clip, out ivec3 source) {
+	source = q;
 	int plane = delta.x + clip.x * delta.y + clip.y * delta.z;
 	bool allowed = clip.x == 0 || (plane >= clip.z && plane <= clip.w);
 	if (smoothingMode == 1) {
 		if (phase == 2) return sourceCell(q);
-		return sourceFilled(q) && allowed ? shrinkColor(q, delta) : 0;
+		return sourceFilled(q) && allowed ? shrinkColor(q, delta, source) : 0;
 	}
 	int center = sourceCell(q);
 	if (smoothingMode == 3) {
-		int best = shrinkColor(q, delta);
+		ivec3 bestSource;
+		int best = shrinkColor(q, delta, bestSource);
 		for (int neighborIndex = 0; neighborIndex < smoothStayCount; neighborIndex++) {
 			int axis = neighborIndex / 2, sign = (neighborIndex & 1) == 0 ? -1 : 1;
 			ivec3 d = delta;
 			d[axis] += sign;
 			ivec3 shift = ivec3(d.x < -1 ? -1 : d.x > 1 ? 1 : 0, d.y < -1 ? -1 : d.y > 1 ? 1 : 0, d.z < -1 ? -1 : d.z > 1 ? 1 : 0);
-			int c = shrinkColor(q + shift, d - shift * 3);
-			if ((c & 127) != 0 && ((best & 127) == 0 || c < best)) best = c;
+			ivec3 neighborSource;
+			int c = shrinkColor(q + shift, d - shift * 3, neighborSource);
+			if ((c & 127) != 0 && ((best & 127) == 0 || c < best)) { best = c; bestSource = neighborSource; }
 		}
+		if ((center & 127) == 0) source = bestSource;
 		return (best & 127) == 0 ? 0 : (center & 127) != 0 ? center : best;
 	}
 	if (smoothingMode == 5) {
@@ -86,7 +93,10 @@ int smoothColor(ivec3 q, ivec3 delta, ivec4 clip) {
 		if ((colors[i] & 127) == 0) continue;
 		int total = 0;
 		for (int j = 0; j < smoothCornerCount; j++) if (colors[i] == colors[j]) total++;
-		if (total > bestWeight || (total == bestWeight && colors[i] < best)) { best = colors[i]; bestWeight = total; }
+		if (total > bestWeight || (total == bestWeight && colors[i] < best)) {
+			best = colors[i]; bestWeight = total;
+			source = q + ivec3((i & 1) == 0 ? 0 : delta.x, (i & 2) == 0 ? 0 : delta.y, (i & 4) == 0 ? 0 : delta.z);
+		}
 	}
 	if ((best & 127) == 0 && smoothingMode == 5) {
 		int distance = 2147483647;
@@ -94,7 +104,7 @@ int smoothColor(ivec3 q, ivec3 delta, ivec4 clip) {
 			int x = sampleIndex % 3 - 1, y = (sampleIndex / 3) % 3 - 1, z = sampleIndex / 9 - 1;
 			int c = sourceCell(q + ivec3(x,y,z));
 			int d = x*x + y*y + z*z;
-			if ((c & 127) != 0 && (d < distance || (d == distance && c < best))) { best = c; distance = d; }
+			if ((c & 127) != 0 && (d < distance || (d == distance && c < best))) { best = c; distance = d; source = q + ivec3(x,y,z); }
 		}
 	}
 	return best;

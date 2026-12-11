@@ -377,18 +377,8 @@ public static partial class mVoxelRenderer_HotReload
 								
 								aCanvas.Deep[X, Y] = (tInt16)Depth;
 								
-								aCanvas.Color[X, Y] =
-								Source.ColorMix != null
-								? mSpriteSmoothing.NearestColor(
-									mSpriteSmoothing.PixelRgb(Source, U, V, Item.Colors),
-									Color.IsTransparent()
-								)
-								: ResolveColor(Color, Item.Colors);
-								
-								aCanvas.Rgb[X, Y] =
-								Source.ColorMix != null
-								? mSpriteSmoothing.Encode(mSpriteSmoothing.PixelRgb(Source, U, V, Item.Colors))
-								: Source.Rgb[U, V];
+								aCanvas.Color[X, Y] = ResolveColor(Color, Item.Colors);
+								aCanvas.Rgb[X, Y] = Source.Rgb[U, V];
 								
 								aCanvas.Normal[X, Y] = Source.Normal[U, V];
 								var Bits = Source.PosBits[U, V];

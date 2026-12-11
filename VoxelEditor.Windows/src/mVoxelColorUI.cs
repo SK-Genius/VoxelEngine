@@ -78,7 +78,7 @@ mVoxelColorUI {
 
 		var Transparent = aState.Editor.SelectedColor.IsTransparent();
 		
-		if (aP.AddButton(new("color-transparent"), "Transparent: " + (Transparent ? "On" : "Off")))
+		if (mVoxelChrome.Button(aP, aState, "color-transparent", mVoxelIcons.tIcon.Transparency, "Transparent color", "Toggle transparency of the selected paint color", Transparent, aCaption: "Transparent"))
 		{
 			aState.Editor.SelectedColor = aState.Editor.SelectedColor.WithTransparency(!Transparent);
 		}

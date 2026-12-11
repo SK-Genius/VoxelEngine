@@ -165,7 +165,7 @@ internal static class PointLightChecks
 				}
 			}
 			
-			mVoxelSprite.Save(Path.Combine(Folder, "fixture_Lichttest.vxx"), Source);
+			mVoxelSprite.Save(Path.Combine(Folder, "fixture_Lichttest.van"), Source);
 			var CpuMaps = new Dictionary<mPointLighting.tShadowMode, Vector3[]>();
 			var SunMaps = new Dictionary<tShadowMode, Vector3[]>();
 

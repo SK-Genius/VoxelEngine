@@ -1,7 +1,7 @@
 layout(std430, binding = 13) readonly buffer LayerSelection { uint layerSelection[]; };
 uniform ivec3 layerCenter, layerOrigin, layerOutput, layerView;
-uniform int layerAxis, layerCoordinate, layerSelected, layerColors;
-uniform int layerZoomBits;
+uniform int layerAxis, layerCoordinate, layerSelected, layerColors, layerSelectionSparse;
+uniform int layerZoomBits, layerBackground;
 int component(ivec3 p, int a) { return a == 0 ? p.x : a == 1 ? p.y : p.z; }
 int rowAxis(ivec3 p) { return p.x != 0 ? 0 : p.y != 0 ? 1 : 2; }
 ivec3 layerCell(vec2 pixel) {
@@ -15,9 +15,16 @@ ivec3 layerCell(vec2 pixel) {
 int layerSample(ivec3 p) {
 	p += blockSize / 2;
 	if (any(lessThan(p, ivec3(0))) || any(greaterThanEqual(p, blockSize))) return 0;
-	int i = (p.x * blockSize.y + p.y) * blockSize.z + p.z;
-	int selected = layerSelected == 0 ? 0 : int((layerSelection[i >> 2] >> ((i & 3) * 8)) & 255u);
-	return (selected & 127) != 0 ? selected : voxel(p);
+	if (layerSelected != 0) {
+		bool sparse = layerSelectionSparse != 0;
+		int base = sparse ? int(layerSelection[voxelBrickIndex(p)]) : 0;
+		if (!sparse || base != 0) {
+			int i = voxelIndex(p, base, sparse);
+			int selected = voxelByte(layerSelection[i >> 2], i);
+			if ((selected & 127) != 0) return selected;
+		}
+	}
+	return voxel(p);
 }
 void main() {
 	ivec2 uv = ivec2(gl_GlobalInvocationID.xy);
@@ -33,7 +40,7 @@ void main() {
 	vec2 pixel = ((vec2(uv) + .5) * vec2(layerView.xy) / vec2(layerOutput.xy) - (vec2(layerView.xy) - vec2(canvasSize.xy) * layerZoom) / 2) / layerZoom - .5;
 	ivec3 p = layerCell(pixel);
 	int u = rowAxis(matrixX), v = rowAxis(matrixY);
-	if (p[u] < -blockSize[u] / 2 || p[u] >= blockSize[u] - blockSize[u] / 2 || p[v] < -blockSize[v] / 2 || p[v] >= blockSize[v] - blockSize[v] / 2) { imageStore(outputImage, uv, vec4(1)); return; }
+	if (p[u] < -blockSize[u] / 2 || p[u] >= blockSize[u] - blockSize[u] / 2 || p[v] < -blockSize[v] / 2 || p[v] >= blockSize[v] - blockSize[v] / 2) { imageStore(outputImage, uv, rgba(uint(layerBackground))); return; }
 	int value = layerSample(p);
 	ivec2 screen = layerOrigin.xy + ivec2(uv.x, layerOutput.y - 1 - uv.y);
 	if ((value & 127) == 0 && (screen.x & 1) == 1 && (screen.y & 1) == 0) {
@@ -45,6 +52,6 @@ void main() {
 			if ((value & 127) != 0) break;
 		}
 	}
-	uint color = (value & 127) == 0 ? 0xffffffffu : rgb(colorRgb(materialColor(value, layerColors)));
+	uint color = (value & 127) == 0 ? uint(layerBackground) : rgb(colorRgb(materialColor(value, layerColors)));
 	imageStore(outputImage, uv, rgba(color));
 }

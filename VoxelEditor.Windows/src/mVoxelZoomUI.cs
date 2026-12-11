@@ -1,6 +1,8 @@
 using System;
+using System.IO;
 using System.Linq;
 using static mVoxelEditorWin;
+using static mVoxelRenderer;
 using static mVoxelZoom;
 
 internal static class mVoxelZoomUI
@@ -11,6 +13,15 @@ internal static class mVoxelZoomUI
 		tInt32 PixelZoom,
 		tReal32 VoxelViewScale,
 		tReal32? SceneZoom
+	);
+
+	internal readonly record struct tSpaceView(
+		tScaling Scaling,
+		FileInfo Pattern,
+		tShadowMode Shadow,
+		tInt32 Direction,
+		tInt32 Angle,
+		mVoxelQuadView.tViewSettings[]? Panes
 	);
 	
 	private static readonly tReal32[] cLevels = [1f / 81, 1f / 27, 1f / 9, 1f / 3, 1, 2, 3, 4, 6, 9, 12, 18, 27, 36];
@@ -34,33 +45,55 @@ internal static class mVoxelZoomUI
 			return;
 		}
 		
+		var Profile = aState.Settings.VoxelSpace;
+		var Env = aState.Editor.RenderEnv;
+		
 		aState.HeldScaling = new(
-			aState.Editor.ZoomMode,
-			aState.Editor.RenderEnv.PatternScale,
-			aState.Editor.Zoom,
-			aState.VoxelViewScale,
-			aState.Scene?.Zoom
+			Capture(aState),
+			Env.PatternFileWatcher.File,
+			aState.Editor.Shadow.Mode,
+			Env.Dir,
+			Env.Angle,
+			mVoxelQuadView.CaptureViewSettings(aState)
 		);
 		
-		aState.Editor.ShowSmoothing = true;
-		
-		if (aState.Editor.ZoomMode != tZoomMode.Pixel)
-		{
-			Toggle(aState);
-		}
+		var Pattern = new FileInfo(Path.GetFullPath(Profile.Pattern, AppContext.BaseDirectory));
+		mVoxelPatternUI.Select(aState, Pattern);
+		aState.Editor.Shadow.Mode = Profile.ShadowMode;
+		aState.Editor.ShowSmoothing = Profile.Smoothing;
+		ApplySpaceZoom(aState);
+	}
+
+	internal static void ApplySpaceZoom(tWindowState aState)
+	{
+		var Mode = aState.Settings.VoxelSpace.ZoomMode;
+		if (aState.Editor.ZoomMode != Mode) { Toggle(aState); }
+		mVoxelQuadView.SetZoomMode(aState, Mode);
 	}
 
 	internal static void EndSmooth(tWindowState aState)
 	{
-		aState.Editor.ShowSmoothing = false;
+		aState.Editor.ShowSmoothing = aState.Scene == null && aState.Settings.Voxel.Smoothing;
 		
-		if (aState.HeldScaling is not { } Scaling)
+		if (aState.HeldScaling is not { } Original)
 		{
 			return;
 		}
 		
 		aState.HeldScaling = null;
-		Restore(aState, Scaling);
+		var PatternChanged = !tText.Equals(aState.Editor.RenderEnv.PatternFileWatcher.File.FullName, Original.Pattern.FullName, StringComparison.OrdinalIgnoreCase);
+		
+		if (PatternChanged)
+		{
+			mVoxelPatternUI.Select(aState, Original.Pattern);
+			aState.Editor.RenderEnv.Dir = Original.Direction;
+			aState.Editor.RenderEnv.Angle = Original.Angle;
+			aState.Editor.RenderEnv._Update();
+		}
+
+		mVoxelQuadView.RestoreViewSettings(aState, Original.Panes, PatternChanged);
+		Restore(aState, Original.Scaling);
+		aState.Editor.Shadow.Mode = Original.Shadow;
 	}
 
 	internal static tScaling Capture(tWindowState aState) => new(aState.Editor.ZoomMode, aState.Editor.RenderEnv.PatternScale, aState.Editor.Zoom, aState.VoxelViewScale, aState.Scene?.Zoom);

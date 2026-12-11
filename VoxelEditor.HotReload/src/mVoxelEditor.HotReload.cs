@@ -300,7 +300,8 @@ public static class mVoxelEditor_HotReload
 		}
 
 		var Shadow = CreateShadow(
-			GetShadowSize(3 * aEditorState.TargetBlock.GetSize(), RenderEnv.LightDirection),
+			aEditorState.Shadow.Mode != tShadowMode.Off && RenderEnv.HasDirectionalLight
+			? GetShadowSize(3 * aEditorState.TargetBlock.GetSize(), RenderEnv.LightDirection) : V2(),
 			V2(),
 			aEditorState.Shadow.Mode
 		)
@@ -310,7 +311,7 @@ public static class mVoxelEditor_HotReload
 
 		{ // targetBlock
 			var Block = CreateBlock(aEditorState.TargetBlock);
-			Block.Smoothing &= aEditorState.ShowSmoothing;
+			Block.Smoothing &= aEditorState.ShowSmoothing && RenderEnv.SmoothingEnabled;
 			RenderEnv._DrawTo(Canvas, Shadow, Block, -aEditorState.ViewCenter);
 		}
 

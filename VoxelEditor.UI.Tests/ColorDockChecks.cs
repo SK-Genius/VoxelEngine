@@ -215,7 +215,7 @@ internal static class ColorDockChecks
 					Capture("color-picker-model");
 				}
 				
-				mVoxelSprite.Save(Path.Combine(Folder, "fixture_Farben.vxx"), State.Editor.TargetBlock);
+				mVoxelSprite.Save(Path.Combine(Folder, "fixture_Farben.van"), State.Editor.TargetBlock);
 				
 				var Scene = new mVoxelSceneEditor.tSceneState
 				{
@@ -246,7 +246,7 @@ internal static class ColorDockChecks
 				
 				Check(
 					Panel.Pos.X >= cSidebarWidth
-					&& Math.Abs(Panel.Pos.Y + Panel.Size.Y - (OutputHeight / aContext.Scale - mVoxelChrome.StatusHeight - mVoxelTools.Height(State) - 12)) < .01f
+					&& Math.Abs(Panel.Pos.Y + Panel.Size.Y - (OutputHeight / aContext.Scale - mVoxelChrome.StatusHeight - 12)) < .01f
 					&& Panel.Pos.Y > 0,
 					$"Selected-object controls must be pinned to the right dock: position={Panel.Pos}, size={Panel.Size}, height={OutputHeight / aContext.Scale}."
 				);

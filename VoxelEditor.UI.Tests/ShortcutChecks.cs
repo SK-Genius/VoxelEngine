@@ -75,7 +75,7 @@ internal static class ShortcutChecks
 				}
 			}
 			
-			var ItemPath = Path.Combine(Folder, "cube_Cube.vxx");
+			var ItemPath = Path.Combine(Folder, "cube_Cube.van");
 			mVoxelSprite.Save(ItemPath, Source);
 
 			foreach (var Native in new[] { false, true })
@@ -210,6 +210,7 @@ internal static class ShortcutChecks
 					var History = State.History.Index;
 					var Voxels = Colors();
 					var Data = State.Scene == null ? null : mVoxelEnvironmentJNI.Format(State.Scene.Data);
+					var Selection = State.Scene == null ? [] : mVoxelSceneEditor.SelectedIndices(State.Scene);
 					var Pixels = (tInt32[])State.Pixels.Clone();
 					Click(Start, aButton: 1);
 					Check(State.Editor.RenderEnv.LightDirection == Light, "Light-tool click must preserve the light.");
@@ -263,14 +264,17 @@ internal static class ShortcutChecks
 					Check(
 						Camera == (State.Editor.RenderEnv.Dir, State.Editor.RenderEnv.Angle)
 						&& mVoxelNavigation.Center(State) == Center && State.ViewZoom == Zoom
-						&& State.Editor.Revision == Revision && State.History.Index == History && State.History.Pending == null
-						&& Voxels.SequenceEqual(Colors())
-						&& (
-							State.Scene == null || Data == mVoxelEnvironmentJNI.Format(State.Scene.Data)
-							&& mVoxelSceneEditor.SelectedIndices(State.Scene).Length == 0
-						),
-						"Light dragging must preserve camera, document contents and history; Escape clears scene selection."
+						&& State.History.Pending == null && Voxels.SequenceEqual(Colors()),
+						"Light dragging must preserve the camera and voxels and finish any history transaction."
 					);
+
+					if (State.Scene is { Data.Lighting: not null } Scene)
+					{
+						Check(State.History.Index == History + 1 && Scene.Data.Lighting?.Direction == State.Editor.RenderEnv.LightDirection && mVoxelSceneEditor.SelectedIndices(Scene).SequenceEqual(Selection), "Scene lighting must commit one edit and keep the selection.");
+						mVoxelHistory.Step(State);
+						Check(State.Editor.RenderEnv.LightDirection == Light && mVoxelEnvironmentJNI.Format(Scene.Data) == Data, "Undo did not restore the light or preserve scene objects.");
+					}
+					else { Check(State.Editor.Revision == Revision && State.History.Index == History, "Light dragging changed asset history."); }
 					
 					mVoxelMouseTools.Select(State, PreviousMode);
 				}
@@ -337,14 +341,15 @@ internal static class ShortcutChecks
 				
 				Key((SDL.Keycode)'2');
 				Check(State.Editor.EditMode == mVoxelEditor.tEditMode.Paint, "Slot 2 must select Paint.");
-				State.Tools.Path = Path.Combine(Folder, "shortcuts.jni");
+				State.SettingsFile.Path = Path.Combine(Folder, "settings.jni");
+				foreach (var Kind in Enum.GetValues<mVoxelDisplaySettings.tKind>()) { State.Settings.Profile(Kind).Pattern = Path.GetFullPath(State.Settings.Profile(Kind).Pattern, AppContext.BaseDirectory); }
 				Key((SDL.Keycode)'9', SDL.Keymod.LCtrl);
 				Key((SDL.Keycode)'1');
 				Key((SDL.Keycode)'9');
 				Check(State.Editor.EditMode == mVoxelEditor.tEditMode.Paint, "Ctrl+9 must bind the current tool.");
-				var Loaded = new mVoxelTools.tTools();
-				mVoxelTools.Load(Loaded, State.Tools.Path);
-				Check(Loaded.Slots[8] == mVoxelEditor.tEditMode.Paint, "Shortcut bindings must survive reloading.");
+				using var Loaded = new tWindowState { ActiveDocument = -1 };
+				mVoxelSettings.Load(Loaded, State.SettingsFile.Path);
+				Check(Loaded.Tools.Slots[8] == mVoxelToolCatalog.tTool.Paint, "Shortcut bindings must survive reloading.");
 				State.Editor.SelectedColor = RGB(0, 4, 1);
 				H = Hit();
 				Click(H);
@@ -359,9 +364,9 @@ internal static class ShortcutChecks
 				Key(SDL.Keycode.Z, SDL.Keymod.LCtrl | SDL.Keymod.LShift);
 				Check(!Initial.SequenceEqual(Colors()), "Ctrl+Shift+Z must redo voxel edits.");
 				Key(SDL.Keycode.Z, SDL.Keymod.LCtrl);
-				H = Hit();
 				mVoxelEditorCommands.Tool(State, mVoxelEditor.tEditMode.Erase);
-				Click(H);
+				Draw();
+				Click(Hit());
 				
 				Check(
 					Colors().Count(a => a != 0) < Initial.Count(a => a != 0)
@@ -644,11 +649,10 @@ internal static class ShortcutChecks
 				Button(End, false);
 				
 				Check(
-					Scene.Data.Instances[0].Position.SequenceEqual(new[] { 32, 0, 0 }) && Scene.Selected == -1 && State.History.Pending == null,
-					"Escape must finish a move and clear the selection."
+					Scene.Data.Instances[0].Position.SequenceEqual(new[] { 0, 0, 0 }) && Scene.Selected == 0 && State.History.Pending == null,
+					"Escape must cancel the move and keep the selection."
 				);
 				
-				Key(SDL.Keycode.Z, SDL.Keymod.LCtrl);
 				Draw();
 				H = Hit(0);
 				mVoxelMouseTools.Select(State, mVoxelMouseTools.tMode.Rotate);

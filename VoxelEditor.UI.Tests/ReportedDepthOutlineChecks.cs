@@ -19,6 +19,7 @@ internal static class ReportedDepthOutlineChecks
 		Dictionary<tText, mJNI.tEntry> Tree(mJNI.tEntry Entry) => mJNI.ParseTree(Entry.Lines, StatePath);
 		tText Text(Dictionary<tText, mJNI.tEntry> Fields, tText Key) => mJNI.ToText(Fields[Key].Lines);
 		tInt32 Integer(Dictionary<tText, mJNI.tEntry> Fields, tText Key) => tInt32.Parse(Text(Fields, Key), CultureInfo.InvariantCulture);
+		tReal32 Real(Dictionary<tText, mJNI.tEntry> Fields, tText Key) => tReal32.Parse(Text(Fields, Key), CultureInfo.InvariantCulture);
 		tV3 Vector(mJNI.tEntry Entry) { var Fields = Tree(Entry); return V3(Integer(Fields, "x"), Integer(Fields, "y"), Integer(Fields, "z")); }
 		var Fields = mJNI.ParseTree(mJNI.ToLines(File.ReadAllText(StatePath)), StatePath);
 		var Active = Tree(Fields["documents"]).Values.Select(Tree).Single(Doc => Text(Doc, "active") == "true");
@@ -26,8 +27,9 @@ internal static class ReportedDepthOutlineChecks
 		var Window = Tree(Fields["window"]);
 		var Snapshot = Path.Combine(aReport, Text(Active, "snapshot"));
 		var Pattern = Path.Combine(Path.GetDirectoryName(Snapshot)!, Path.GetFileName(Text(View, "pattern")));
-		var Source = mVoxelSprite.Load(Snapshot);
 		var Report = mJNI.ParseTree(mJNI.ToLines(File.ReadAllText(Path.Combine(aReport, "report.jni"))), aReport);
+		if (mVoxelEnvironment.IsEnvironment(Snapshot)) { return ReplayScene(); }
+		var Source = mVoxelSprite.Load(Snapshot);
 		var Rectangle = Tree(Report["annotations"]).Values.Select(Tree).FirstOrDefault(Annotation => Text(Annotation, "tool") == "Rectangle");
 		var Points = Rectangle == null ? [] : Tree(Rectangle["points"]).Values.Select(Tree).ToArray();
 		tReal32 Coordinate(tInt32 Index, tText Axis) => tReal32.Parse(Text(Points[Index], Axis), CultureInfo.InvariantCulture);
@@ -135,5 +137,82 @@ internal static class ReportedDepthOutlineChecks
 		
 		return Checks;
 		void Check(tBool Value, tText Message) { if (!Value) { throw new Exception(Message); } Checks++; }
+
+		tInt32 ReplayScene()
+		{
+			var SceneFields = Tree(Active["scene"]);
+			var Extent = Tree(Window["viewportSize"]);
+			var Size = V2(Integer(Extent, "x"), Integer(Extent, "y"));
+			var Scale = Real(Window, "scale");
+			var Regions = Tree(Report["annotations"]).Values.Select(Tree).Where(A => Text(A, "tool") == "Rectangle").Select(A => Tree(A["points"]).Values.Select(Tree).ToArray()).ToArray();
+			Check(Regions.Length > 0, "The scene report has no annotated wall regions.");
+			tInt32[]? SoftwareScene = null;
+
+			foreach (var Native in new[] { false, true })
+			{
+				using var State = new tWindowState { ActiveDocument = -1, Editor = mVoxelEditor.Create(Size, 1), UIRenderer = aContext.Renderer, ShowAssets = false };
+				InitializeRenderer(State, Native ? ["--renderer=gpu"] : ["--renderer=software"]);
+				mVoxelEditorFiles.OpenPath(State, Snapshot);
+				var Scene = State.Scene ?? throw new Exception(State.File.Error);
+				Scene.NeedsFit = false;
+				Scene.Center = Vector(SceneFields["center"]);
+				Scene.Zoom = Real(SceneFields, "zoom");
+				Scene.BaseHeight = Integer(SceneFields, "baseHeight");
+				Scene.ViewFloor = tInt32.TryParse(Text(SceneFields, "viewFloor"), out var Floor) ? Floor : null;
+				Scene.ShowAll = tBool.Parse(Text(SceneFields, "showAll"));
+				Scene.ShadowMode = Enum.Parse<tShadowMode>(Text(SceneFields, "shadowMode"));
+				mVoxelWorkspace.SetPattern(State, new(Pattern));
+				State.Editor.ZoomMode = Enum.Parse<mVoxelZoom.tZoomMode>(Text(View, "zoomMode"));
+				State.Editor.RenderEnv.Dir = Integer(View, "dir");
+				State.Editor.RenderEnv.Angle = Integer(View, "angle");
+				State.Editor.RenderEnv._SetScale(Integer(View, "patternScale"))._SetLightDirection(Vector(View["lightDirection"]))._Update();
+				State.Editor.MousePos = V2(-1);
+				var IsGpu = State.Editor.RenderEnv.Renderer is mGpuResidentRenderer.tRenderer;
+				Check(IsGpu == Native, "The scene replay could not select the renderer: " + State.RendererError);
+				State.Settings.Scene.DepthOutlines = false;
+				RenderFrame(State, aContext, Size);
+				NativeCapture.Read(State);
+				var Plain = State.Pixels.ToArray();
+				State.Settings.Scene.DepthOutlines = true;
+				RenderFrame(State, aContext, Size);
+				NativeCapture.Read(State);
+				var Canvas = State.Editor.Canvas;
+				var Zoom = State.DisplayZoom;
+				var OffsetX = cSidebarWidth + (Size.X - Canvas.Size.X * Zoom) / 2;
+				var OffsetY = cTabHeight + (Size.Y - Canvas.Size.Y * Zoom) / 2;
+
+				foreach (var Points in Regions)
+				{
+					var Xs = Points.Select(P => Real(P, "x") / Scale).ToArray();
+					var Ys = Points.Select(P => Real(P, "y") / Scale).ToArray();
+					var XMin = Math.Max(0, (tInt32)Math.Ceiling((Xs.Min() - OffsetX) / Zoom));
+					var XMax = Math.Min(Canvas.Size.X - 1, (tInt32)Math.Floor((Xs.Max() - OffsetX) / Zoom));
+					var YMin = Math.Max(0, Canvas.Size.Y - 1 - (tInt32)Math.Floor((Ys.Max() - OffsetY) / Zoom));
+					var YMax = Math.Min(Canvas.Size.Y - 1, Canvas.Size.Y - 1 - (tInt32)Math.Ceiling((Ys.Min() - OffsetY) / Zoom));
+					var Visible = 0;
+					var Outlined = 0;
+				
+					for (var Y = YMin; Y <= YMax; Y++)
+					for (var X = XMin; X <= XMax; X++)
+					{
+						if (Canvas.Color[X, Y].IsEmpty()) { continue; }
+						Visible++;
+						var I = Y * Canvas.Size.X + X;
+						if (Plain[I] != State.Pixels[I]) { Outlined++; }
+					}
+
+					Console.WriteLine($"{(Native ? "GPU" : "Software")}: {Outlined}/{Visible} outlined pixels in the annotated wall.");
+					Check(Visible > 0 && Outlined == 0, "An outline remains in the annotated planar wall.");
+				}
+
+				Check(!Plain.SequenceEqual(State.Pixels), "The scene must still have outlines outside the marked walls.");
+				Check((State.Editor.RenderEnv.Renderer is mGpuResidentRenderer.tRenderer) == Native, "The scene replay changed renderer: " + State.RendererError);
+				
+				if (Native) { Check(SoftwareScene!.SequenceEqual(State.Pixels), "Software/GPU disagree on the reported scene outlines."); }
+				else { SoftwareScene = State.Pixels.ToArray(); }
+			}
+
+			return Checks;
+		}
 	}
 }

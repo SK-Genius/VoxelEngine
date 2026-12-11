@@ -265,6 +265,7 @@ internal static class SmoothingChecks
 			$"GPU smoothing compute: {Gpu.Statistics.SmoothingBuilds} builds, {Gpu.Statistics.SmoothingDispatches} dispatches, {Gpu.BufferCopyBytes} copied bytes, {Gpu.Statistics.MetadataReadBytes} metadata read bytes."
 		);
 		
+		Checks += SmoothingPositionChecks.Run();
 		Tiled();
 		TransferPolicy();
 		return Checks;

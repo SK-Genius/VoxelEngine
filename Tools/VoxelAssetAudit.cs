@@ -1,4 +1,4 @@
-// Run with: dnx cs-script.cli@4.9.6 -- Tools/VoxelAssetAudit.cs <workspace>
+// Run with: dotnet run --file Tools/VoxelAssetAudit.cs -p:OutputType=Exe -- <workspace> --catalog-hashes
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 
 class VoxelAssetAudit
 {
-	static readonly Regex Legacy = new Regex(@"\.v\d+$", RegexOptions.IgnoreCase);
+	static readonly Regex Legacy = new Regex(@"\.(vxx|v\d+)$", RegexOptions.IgnoreCase);
 	static int Models;
 	static int Packed;
 	static int Catalogs;
@@ -19,36 +19,55 @@ class VoxelAssetAudit
 	static readonly List<string> Errors = new List<string>();
 	static int Edge(byte[] data, string path)
 	{
-		if (data.Length < 9) throw new InvalidDataException("Missing VXX header/payload/footer: " + path);
-		int x = data[0] | data[1] << 8;
-		int y = data[2] | data[3] << 8;
-		int z = data[4] | data[5] << 8;
-		if (x < 1 || x > 256 || (x & (x - 1)) != 0 || x != y || y != z) throw new InvalidDataException("Unsupported VXX cube: " + path);
-		bool extended = (data[data.Length-1] & 128) != 0;
-		int end = data.Length - (extended ? 3 : 2);
-		if (extended && (data[data.Length-3] < 2 || data[data.Length-3] > 5 || (data[data.Length-2] & 128) == 0)) throw new InvalidDataException("Invalid smoothing mode: " + path);
-		if ((data[data.Length-2] & 127) < 1 || (data[data.Length-2] & 127) > 125 || (data[data.Length-1] & 127) < 1 || (data[data.Length-1] & 127) > 125) throw new InvalidDataException("Invalid materials: " + path);
-		int count = 0;
-		int last = -1;
+		using var input = new MemoryStream(data, false);
+		using var reader = new BinaryReader(input);
+		if (!reader.ReadBytes(4).AsSpan().SequenceEqual("VAN2"u8)) throw new InvalidDataException("Invalid VAN header: " + path);
+		int x = reader.ReadUInt16();
+		int y = reader.ReadUInt16();
+		int z = reader.ReadUInt16();
+		if (x < 1 || x > 256 || (x & (x - 1)) != 0 || x != y || y != z) throw new InvalidDataException("Unsupported VAN cube: " + path);
+		float fps = reader.ReadSingle();
+		int mode = reader.ReadByte();
+		int frames = reader.ReadInt32();
+		int c1 = reader.ReadByte();
+		int c2 = reader.ReadByte();
+		int smooth = reader.ReadByte();
+		int[] size = [reader.ReadUInt16(), reader.ReadUInt16(), reader.ReadUInt16()];
+		for (int axis = 0; axis < 3; axis++) reader.ReadInt16(); // Offset relative to the origin.
+		int center = reader.ReadByte();
+		if (!float.IsFinite(fps) || fps <= 0 || mode > 3 || frames <= 0 || frames > (data.Length - input.Position) / 6 || c1 < 1 || c1 > 125 || c2 < 1 || c2 > 125 || smooth > 5 || center > 1) throw new InvalidDataException("Invalid VAN metadata: " + path);
+		if (!size.All(n => n == 0) && size.Any(n => n == 0 || n > x)) throw new InvalidDataException("Invalid VAN box size: " + path);
 		
-		for (int i = 6; i < end; i++)
+		for (int frame = 0; frame < frames; frame++)
 		{
-			int value = data[i];
-			int run = 1;
+			int back = reader.ReadByte();
+			int length = reader.ReadInt32();
+			if (back > frame || length <= 0 || length > input.Length - input.Position) throw new InvalidDataException("Invalid VAN frame: " + path);
+			long end = input.Position + length;
+			int count = 0;
+			int last = -1;
 			
-			if (value == 128)
+			while (input.Position < end)
 			{
-				if (++i >= end) throw new InvalidDataException("Truncated RLE: " + path);
-				int n = data[i];
-				if (n != 0) { if (last < 0) throw new InvalidDataException("RLE without literal: " + path); value = last; run = n + 2; }
+				int value = reader.ReadByte();
+				int run = 1;
+				
+				if (value == 128)
+				{
+					if (input.Position == end) throw new InvalidDataException("Truncated RLE: " + path);
+					int n = reader.ReadByte();
+					if (n != 0) { if (last < 0) throw new InvalidDataException("RLE without literal: " + path); value = last; run = n + 2; }
+				}
+				
+				last = value;
+				count += run;
+				if (count > x*x*x) throw new InvalidDataException("RLE overflow: " + path);
 			}
 			
-			last = value;
-			count += run;
-			if (count > x*x*x) throw new InvalidDataException("RLE overflow: " + path);
+			if (count != x*x*x) throw new InvalidDataException("Incomplete cube: " + path);
 		}
 		
-		if (count != x*x*x) throw new InvalidDataException("Incomplete cube: " + path);
+		if (input.Position != input.Length) throw new InvalidDataException("Trailing VAN data: " + path);
 		return x;
 	}
 	static IEnumerable<string> Files(string root)
@@ -57,7 +76,7 @@ class VoxelAssetAudit
 		
 		foreach (var d in Directory.EnumerateDirectories(root))
 		{
-			if (new[] { ".git", "bin", "obj", "__pycache__" }.Contains(Path.GetFileName(d))) continue;
+			if (new[] { ".git", "GUI_Lib", "bin", "obj", "__pycache__" }.Contains(Path.GetFileName(d))) continue;
 			foreach (var p in Files(d)) yield return p;
 		}
 	}
@@ -73,11 +92,11 @@ class VoxelAssetAudit
 			{
 				JsonElement file;
 				if (!asset.TryGetProperty("file", out file)) continue;
-				string name = file.GetString();
-				string full = Path.Combine(Path.GetDirectoryName(path), name);
+				string name = file.GetString()!;
+				string full = Path.Combine(Path.GetDirectoryName(path)!, name);
 				if (!File.Exists(full)) { Errors.Add("Missing catalog file: " + full); continue; }
 				if (Legacy.IsMatch(name)) { Errors.Add("Legacy catalog reference: " + full); continue; }
-				if (!name.EndsWith(".vxx", StringComparison.OrdinalIgnoreCase)) continue;
+				if (!name.EndsWith(".van", StringComparison.OrdinalIgnoreCase)) continue;
 				var bytes = File.ReadAllBytes(full);
 				int edge = Edge(bytes, full);
 				JsonElement stored;
@@ -97,12 +116,12 @@ class VoxelAssetAudit
 			{
 				string ext = Path.GetExtension(path).ToLowerInvariant();
 				if (Legacy.IsMatch(path)) Errors.Add("Legacy model remains: " + path);
-				if (ext == ".vxx") { Edge(File.ReadAllBytes(path), path); Models++; }
+				if (ext == ".van") { Edge(File.ReadAllBytes(path), path); Models++; }
 				if (ext == ".json") Catalog(path);
 				
 				if (ext == ".venv" || ext == ".vgrp")
 				{
-					if (Regex.IsMatch(File.ReadAllText(path), @"\.v\d+\b")) Errors.Add("Legacy scene reference: " + path);
+					if (Regex.IsMatch(File.ReadAllText(path), @"\.(vxx|v\d+)\b")) Errors.Add("Legacy scene reference: " + path);
 					Scenes++;
 				}
 				
@@ -111,7 +130,7 @@ class VoxelAssetAudit
 					using (var zip = ZipFile.OpenRead(path)) foreach (var entry in zip.Entries)
 					{
 						if (Legacy.IsMatch(entry.FullName)) Errors.Add("Legacy archive entry: " + path + " / " + entry.FullName);
-						if (!entry.FullName.EndsWith(".vxx", StringComparison.OrdinalIgnoreCase)) continue;
+						if (!entry.FullName.EndsWith(".van", StringComparison.OrdinalIgnoreCase)) continue;
 						using (var input = entry.Open()) using (var output = new MemoryStream()) { input.CopyTo(output); Edge(output.ToArray(), path + " / " + entry.FullName); Packed++; }
 					}
 				}
@@ -120,7 +139,7 @@ class VoxelAssetAudit
 		}
 		
 		foreach (var error in Errors) Console.Error.WriteLine(error);
-		Console.WriteLine("Audited " + Models + " VXX files, " + Packed + " archived VXX files, " + Catalogs + " catalogs and " + Scenes + " scenes/groups; errors=" + Errors.Count);
+		Console.WriteLine("Audited " + Models + " VAN files, " + Packed + " archived VAN files, " + Catalogs + " catalogs and " + Scenes + " scenes/groups; errors=" + Errors.Count);
 		return Errors.Count == 0 ? 0 : 1;
 	}
 }

@@ -44,8 +44,8 @@ internal static class MirrorChecks
 
 			CustomColors(Source).First = RGB(4, 2, 1);
 			CustomColors(Source).Second = RGB(1, 3, 4);
-			var SourceFile = Path.Combine(Folder, "shape_Form.vxx");
-			var RefFile = Path.Combine(Folder, "reference_Referenz.vxx");
+			var SourceFile = Path.Combine(Folder, "shape_Form.van");
+			var RefFile = Path.Combine(Folder, "reference_Referenz.van");
 			mVoxelSprite.Save(SourceFile, Source);
 			mVoxelSprite.Save(RefFile, Source);
 			var OriginalBytes = File.ReadAllBytes(SourceFile);
@@ -455,7 +455,7 @@ internal static class MirrorChecks
 
 		tColor[,,] Physical(tInt32 aO)
 		{
-			var ReferenceSource = mVoxelSprite.Load(Path.Combine(Folder, "shape_Form.vxx"));
+			var ReferenceSource = mVoxelSprite.Load(Path.Combine(Folder, "shape_Form.van"));
 			var Result = mVoxelSprite.Create(128);
 
 			for (var Z = 0; Z < 128; Z++)

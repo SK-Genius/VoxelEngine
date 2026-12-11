@@ -6,15 +6,24 @@ public static class mVoxelSmoothing
 {
 	// Scale2 uses the lattice through source centres and their midpoints. Its
 	// end centres are 2*(N-1) apart; expansion reserves an empty source-cell halo.
+	public static tV3 ScaledSize(tV3 aSize, tSmoothingMode aMode)
+	{
+		if (aMode == tSmoothingMode.Off) { return aSize; }
+		if (!Enum.IsDefined(aMode)) { throw new ArgumentOutOfRangeException(nameof(aMode)); }
+		var Scale = SmoothingScale(aMode);
+		if (aSize.X == 0 || aSize.Y == 0 || aSize.Z == 0) { return aSize * Scale; }
+		var Cells = aSize + V3(SmoothingExpands(aMode) ? 2 : 0);
+		return Cells * Scale - V3(Scale == 2 ? 1 : 0);
+	}
+
 	public static tColor[,,] ScaleSmooth(this tColor[,,] aSource, tSmoothingMode aMode)
 	{
 		if (aMode == tSmoothingMode.Shrink3) { return aSource.Scale3Shrink(); }
 		if (aMode == tSmoothingMode.Off) { return CloneVoxels(aSource); }
-		if (!Enum.IsDefined(aMode)) { throw new ArgumentOutOfRangeException(nameof(aMode)); }
 		var Scale = SmoothingScale(aMode);
 		var Halo = SmoothingExpands(aMode) ? 1 : 0;
 		var Cells = aSource.GetSize() + V3(Halo * 2);
-		var Size = aSource.Length == 0 ? aSource.GetSize() * Scale : Scale == 2 ? (Cells - V3(1)) * 2 + V3(1) : Cells * 3;
+		var Size = ScaledSize(aSource.GetSize(), aMode);
 		var Result = Size.CreateArray<tColor>();
 		
 		for (var Z = 0; Z < Cells.Z; Z++)
@@ -31,14 +40,11 @@ public static class mVoxelSmoothing
 				var P = V3(X * Scale + DX, Y * Scale + DY, Z * Scale + DZ);
 				if (P.X >= Size.X || P.Y >= Size.Y || P.Z >= Size.Z) { continue; }
 				var Delta = V3(DX, DY, DZ) - V3(Scale == 3 ? 1 : 0);
-				Result[P.X, P.Y, P.Z] = Sample(aSource, Q, Delta, aMode, Clip);
+				Result[P.X, P.Y, P.Z] = Sample(aSource, Q, Delta, aMode, Clip, out _);
 			}
 		}
 		
-		var Colors = CustomColors(aSource);
-		CustomColors(Result).First = Colors.First;
-		CustomColors(Result).Second = Colors.Second;
-		CustomColors(Result).SmoothMode = Colors.SmoothMode;
+		CopyCustomColors(aSource, Result);
 		return Result;
 	}
 
@@ -46,25 +52,56 @@ public static class mVoxelSmoothing
 	aP.X < 0 || aP.Y < 0 || aP.Z < 0 || aP.X >= aSource.GetLength(0) || aP.Y >= aSource.GetLength(1) || aP.Z >= aSource.GetLength(2)
 	? default : aSource[aP.X, aP.Y, aP.Z];
 
-	private static tColor Sample(tColor[,,] aSource, tV3 aQ, tV3 aDelta, tSmoothingMode aMode, mStrictSmoothing.tClip aClip)
+	// Resolve the material donor of a subvoxel that already survived smoothing.
+	public static tV3 SourcePosition(tColor[,,] aSource, tV3 aScaledIndex, tSmoothingMode aMode)
 	{
+		var Scale = SmoothingScale(aMode);
+		var Q = aScaledIndex / Scale - V3(SmoothingExpands(aMode) ? 1 : 0);
+		if (aMode == tSmoothingMode.Shrink3) { return Q; }
+		var Delta = aScaledIndex % Scale - V3(Scale == 3 ? 1 : 0);
+		Sample(aSource, Q, Delta, aMode, default, out var Position, true);
+		return Position;
+	}
+
+	internal static tColor SampleScaledColor(tColor[,,] aSource, tV3 aScaledIndex, tSmoothingMode aMode)
+	{
+		var Scale = SmoothingScale(aMode);
+		var Q = aScaledIndex / Scale - V3(SmoothingExpands(aMode) ? 1 : 0);
+		var Delta = aScaledIndex % Scale - V3(Scale == 3 ? 1 : 0);
+		var Center = Cell(aSource, Q);
+
+		if (aMode == tSmoothingMode.Shrink3)
+		{
+			return !Center.IsEmpty() && mStrictSmoothing.Clip(aSource, Q).Contains(Delta)
+			? ShrinkSample(aSource, Q, Delta, out _)
+			: default;
+		}
+
+		var Clip = aMode == tSmoothingMode.Expand3 && Center.IsEmpty() ? mStrictSmoothing.Clip(aSource, Q, true) : default;
+		return Sample(aSource, Q, Delta, aMode, Clip, out _);
+	}
+
+	private static tColor Sample(tColor[,,] aSource, tV3 aQ, tV3 aDelta, tSmoothingMode aMode, mStrictSmoothing.tClip aClip, out tV3 aPosition, tBool aReferenceOnly = false)
+	{
+		aPosition = aQ;
 		var Center = Cell(aSource, aQ);
 		
 		if (aMode == tSmoothingMode.Stay3)
 		{
 			// A one-subvoxel L1 dilation restores exactly 2/3 of thickness
 			// for all 26 signed axis/edge/corner planes, even a one-cell slab.
-			var StayColor = ShrinkSample(aSource, aQ, aDelta);
+			var StayColor = ShrinkSample(aSource, aQ, aDelta, out var StayPosition);
 			
 			for (var Axis = 0; Axis < 3; Axis++)
 			for (var Sign = -1; Sign <= 1; Sign += 2)
 			{
 				var D = aDelta + (Axis == 0 ? V3(Sign, 0, 0) : Axis == 1 ? V3(0, Sign, 0) : V3(0, 0, Sign));
 				var Shift = V3(D.X < -1 ? -1 : D.X > 1 ? 1 : 0, D.Y < -1 ? -1 : D.Y > 1 ? 1 : 0, D.Z < -1 ? -1 : D.Z > 1 ? 1 : 0);
-				var C = ShrinkSample(aSource, aQ + Shift, D - Shift * 3);
-				if (!C.IsEmpty() && (StayColor.IsEmpty() || C.Value < StayColor.Value)) { StayColor = C; }
+				var C = ShrinkSample(aSource, aQ + Shift, D - Shift * 3, out var Position);
+				if (!C.IsEmpty() && (StayColor.IsEmpty() || C.Value < StayColor.Value)) { StayColor = C; StayPosition = Position; }
 			}
 			
+			if (Center.IsEmpty()) { aPosition = StayPosition; }
 			return StayColor.IsEmpty() ? default : !Center.IsEmpty() ? Center : StayColor;
 		}
 		
@@ -85,7 +122,7 @@ public static class mVoxelSmoothing
 				|| Y && Empty(aQ + V3(aDelta.X, 0, aDelta.Z)) || X && Empty(aQ + V3(0, aDelta.Y, aDelta.Z))
 			);
 			
-			if (Removed && aClip.Contains(aDelta)) { return default; }
+			if (!aReferenceOnly && Removed && aClip.Contains(aDelta)) { return default; }
 		}
 
 		Span<tColor> Colors = stackalloc tColor[8];
@@ -101,7 +138,7 @@ public static class mVoxelSmoothing
 			if (!Colors[I].IsEmpty()) { Mask |= 1 << I; }
 		}
 		
-		if (aMode is tSmoothingMode.Shrink2 or tSmoothingMode.Expand2)
+		if (!aReferenceOnly && aMode is tSmoothingMode.Shrink2 or tSmoothingMode.Expand2)
 		{
 			var Test = aMode == tSmoothingMode.Expand2 ? Mask ^ 255 : Mask;
 			
@@ -127,6 +164,7 @@ public static class mVoxelSmoothing
 			{
 				Best = Colors[I];
 				BestWeight = Total;
+				aPosition = aQ + V3((I & 1) == 0 ? 0 : aDelta.X, (I & 2) == 0 ? 0 : aDelta.Y, (I & 4) == 0 ? 0 : aDelta.Z);
 			}
 		}
 		
@@ -140,15 +178,16 @@ public static class mVoxelSmoothing
 			{
 				var C = Cell(aSource, aQ + V3(X, Y, Z));
 				var D = X * X + Y * Y + Z * Z;
-				if (!C.IsEmpty() && (D < Distance || D == Distance && C.Value < Best.Value)) { Best = C; Distance = D; }
+				if (!C.IsEmpty() && (D < Distance || D == Distance && C.Value < Best.Value)) { Best = C; Distance = D; aPosition = aQ + V3(X, Y, Z); }
 			}
 		}
 		
 		return Best;
 	}
 
-	private static tColor ShrinkSample(tColor[,,] aSource, tV3 aQ, tV3 aDelta)
+	private static tColor ShrinkSample(tColor[,,] aSource, tV3 aQ, tV3 aDelta, out tV3 aPosition)
 	{
+		aPosition = aQ;
 		var C = Cell(aSource, aQ);
 		var A = Cell(aSource, aQ + V3(aDelta.X, 0, 0));
 		var B = Cell(aSource, aQ + V3(0, aDelta.Y, 0));
@@ -160,7 +199,10 @@ public static class mVoxelSmoothing
 		
 		if (C.IsEmpty())
 		{
-			return Axes == 3 && X && Y && Z ? A == B || A == D ? A : B == D ? B : default : default;
+			if (Axes != 3 || !X || !Y || !Z) { return default; }
+			if (A == B || A == D) { aPosition = aQ + V3(aDelta.X, 0, 0); return A; }
+			if (B == D) { aPosition = aQ + V3(0, aDelta.Y, 0); return B; }
+			return default;
 		}
 		
 		var Supported = X && Y && Z || Axes >= 2 && !Cell(aSource, aQ + aDelta).IsEmpty()

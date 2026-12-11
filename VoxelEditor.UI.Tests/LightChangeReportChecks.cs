@@ -22,22 +22,7 @@ internal static class LightChangeReportChecks
 			var Target = Path.Combine(CopyFolder, Path.GetFileName(PathName));
 			var Bytes = File.ReadAllBytes(PathName);
 			
-			if (mVoxelSprite.IsFile(PathName))
-			{
-				try { mVoxelSprite.Decode(Bytes); }
-				catch (InvalidDataException)
-				{
-					var N = (int)Math.Round(Math.Cbrt(Bytes.Length - 2));
-					if (!mVoxelSprite.IsEdge(N) || N * N * N + 2 != Bytes.Length) { throw; }
-					var Voxels = mVoxelSprite.Create(N);
-					for (var Z = 0; Z < N; Z++) for (var Y = 0; Y < N; Y++) for (var X = 0; X < N; X++) { Voxels[X, Y, Z] = new() { Value = Bytes[X + N * (Y + N * Z)] }; }
-					var Colors = CustomColors(Voxels);
-					Colors.First = new() { Value = (tNat8)(Bytes[^2] & 127) };
-					Colors.Second = new() { Value = Bytes[^1] };
-					Colors.Smoothing = (Bytes[^2] & 128) != 0;
-					Bytes = mVoxelSprite.Encode(Voxels);
-				}
-			}
+			if (mVoxelSprite.IsFile(PathName)) { mVoxelAnimation.Decode(Bytes); }
 			
 			File.WriteAllBytes(Target, Bytes);
 		}

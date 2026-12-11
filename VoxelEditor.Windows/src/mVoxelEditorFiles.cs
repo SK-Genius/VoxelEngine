@@ -29,6 +29,8 @@ internal static partial class mVoxelEditorFiles
 		Overwrite,
 		Rename,
 		Group,
+		LibraryDelete,
+		ImportMesh,
 	}
 
 	internal sealed class tFileState
@@ -38,6 +40,7 @@ internal static partial class mVoxelEditorFiles
 		public tText? Path;
 		public tInt64 SavedRevision;
 		public tDialog Dialog;
+		internal tDialog DrawnDialog;
 		public tAction Pending;
 		public tSaveAll? SaveAll;
 		public tText Name = "";
@@ -46,7 +49,9 @@ internal static partial class mVoxelEditorFiles
 		public tText Query = "";
 		public tText NewEdge = "32";
 		public tText Error = "";
+		public tText MeshPath = "";
 		public tBool NewScene;
+		public tBool NewAnimation;
 		public tBool SelectingAsset;
 		public tInt32 MissingInstance = -1;
 		public tText MissingId = "";
@@ -56,6 +61,7 @@ internal static partial class mVoxelEditorFiles
 		public tReal32 Scroll;
 		public tReal32 ScrollMax;
 		public tText? OverwritePath;
+		public tText? LibraryPath;
 	}
 
 	internal static tText FindAssetsDirectory()
@@ -99,10 +105,11 @@ internal static partial class mVoxelEditorFiles
 	|| aState.File.Path != null && mVoxelAssets.TryParse(aState.File.Path, out _);
 
 	internal static tBool IsDirty(tWindowState aState) =>
-	aState.ActiveDocument >= 0 && aState.Editor.Revision != aState.File.SavedRevision;
+	aState.ActiveDocument >= 0 && (aState.Procedural.Draft != null || aState.MeshImport != null || aState.Editor.Revision != aState.File.SavedRevision);
 
 	internal static void CancelInteraction(tWindowState aState, tBool aClearEvents = true)
 	{
+		aState.Chrome.ToolPress = null;
 		mVoxelPointer.Finish(aState);
 		mVoxelZoomUI.EndSmooth(aState);
 		mVoxelHistory.Commit(aState);
@@ -111,6 +118,7 @@ internal static partial class mVoxelEditorFiles
 		aState.Editor.MousePos = mV2.V2(-1);
 		aState.Mouse = null;
 		mVoxelAssetDock.CancelDrag(aState);
+		mVoxelProcedural.CancelDrag(aState);
 		
 		if (aState.Scene != null)
 		{
@@ -126,10 +134,13 @@ internal static partial class mVoxelEditorFiles
 	internal static void Cancel(tWindowState aState)
 	{
 		aState.File.Dialog = tDialog.None;
+		aState.ClearTextFocus = true;
+		aState.RequestedFocus = null;
 		aState.File.Pending = tAction.None;
 		aState.File.SaveAll = null;
 		aState.File.Error = "";
 		aState.File.OverwritePath = null;
+		aState.File.LibraryPath = null;
 		aState.File.SelectingAsset = false;
 		aState.File.MissingInstance = -1;
 		aState.File.MissingId = "";
@@ -189,6 +200,7 @@ internal static partial class mVoxelEditorFiles
 			break;
 			case tAction.New:
 			State.NewScene = false;
+			State.NewAnimation = false;
 			State.NewEdge = aState.Settings.Edge.ToString();
 			State.Dialog = tDialog.New;
 			break;
@@ -313,6 +325,9 @@ internal static partial class mVoxelEditorFiles
 
 	internal static void Save(tWindowState aState, mUIContext.tUIContext aContext, tBool aSaveAs = false)
 	{
+		mVoxelProcedural.Apply(aState);
+		if (aState.Procedural.Draft != null) { aState.File.Error = aState.Procedural.Draft.Error; return; }
+		if (aState.MeshImport != null) { aState.File.Error = "Voxelize the mesh before saving a voxel model."; return; }
 		CancelInteraction(aState);
 		
 		if (aSaveAs || aState.File.Path == null)
@@ -320,7 +335,7 @@ internal static partial class mVoxelEditorFiles
 			aState.File.Name =
 			aState.File.Path == null
 			? aState.Scene == null
-			? "Voxel model"
+			? aState.Animation == null ? "Voxel model" : "Voxel animation"
 			: "Scene"
 			: System.IO.Path.GetFileNameWithoutExtension(aState.File.Path);
 			
@@ -348,6 +363,10 @@ internal static partial class mVoxelEditorFiles
 
 	private static void SaveTo(tWindowState aState, mUIContext.tUIContext aContext, tText aPath)
 	{
+		mVoxelProcedural.Apply(aState);
+		if (aState.Procedural.Draft != null) { aState.File.Error = aState.Procedural.Draft.Error; return; }
+		if (aState.MeshImport != null) { aState.File.Error = "Voxelize the mesh before saving a voxel model."; return; }
+		
 		Try(
 			aState,
 			() =>
@@ -396,10 +415,8 @@ internal static partial class mVoxelEditorFiles
 					
 					mVoxelEnvironment.Save(aPath, aState.Scene.Data);
 				}
-				else
-				{
-					mVoxelSprite.Save(aPath, mVoxelSelection.Merged(aState));
-				}
+				else if (aState.Animation is { } Animation) { mVoxelAnimationEditor.Store(aState); mVoxelAnimation.Save(aPath, Animation.Clip); }
+				else { mVoxelSprite.Save(aPath, mVoxelSelection.Merged(aState)); }
 
 				aState.Thumbnails.Invalidate(aPath);
 				aState.Previews.Invalidate(aPath);
@@ -482,9 +499,11 @@ internal static partial class mVoxelEditorFiles
 			{
 				var Edge = aState.Editor.TargetBlock.GetLength(0);
 				
+				var Extension = aState.Animation == null ? mVoxelSprite.cExtension : mVoxelAnimation.cExtension;
+				
 				Name = UsesAssetName(aState)
-				? mVoxelAssets.FileName(aState.File.SaveId, Name, ParseTags(aState.File.Tags), Edge)
-				: Name + mVoxelSprite.cExtension;
+				? mVoxelAssets.FileName(aState.File.SaveId, Name, ParseTags(aState.File.Tags), Edge, Extension)
+				: Name + Extension;
 			}
 		}
 
@@ -522,8 +541,7 @@ internal static partial class mVoxelEditorFiles
 				}
 				else
 				{
-					var Voxels = mVoxelSprite.Load(Path);
-					mVoxelDocuments.Add(aState, Voxels, Path);
+					OpenModel(aState, Path);
 				}
 
 				Cancel(aState);
@@ -548,12 +566,18 @@ internal static partial class mVoxelEditorFiles
 				}
 				else
 				{
-					mVoxelDocuments.Add(aState, mVoxelSprite.Load(aPath), aPath);
+					OpenModel(aState, aPath);
 				}
 
 				Cancel(aState);
 			}
 		);
+	}
+
+	private static void OpenModel(tWindowState aState, tText aPath)
+	{
+		var Animation = mVoxelAnimation.Load(aPath);
+		mVoxelDocuments.Add(aState, Animation.Frames[0].Voxels, aPath, aAnimation: Animation, aShowTimeline: Animation.Frames.Count > 1);
 	}
 
 	internal static void OpenAsset(tWindowState aState, tText aId)
@@ -591,7 +615,8 @@ internal static partial class mVoxelEditorFiles
 						throw new ArgumentException($"Edge length must be between 1 and {mVoxelSprite.cMaxEdge}.");
 					}
 					
-					mVoxelDocuments.Add(aState, mVoxelSprite.Create(Edge), null);
+					var Voxels = mVoxelSprite.Create(Edge);
+					mVoxelDocuments.Add(aState, Voxels, null, aAnimation: aState.File.NewAnimation ? mVoxelAnimation.Create(Voxels) : null);
 				}
 
 				Cancel(aState);
@@ -625,28 +650,25 @@ internal static partial class mVoxelEditorFiles
 					File.Move(Old, Destination);
 				}
 				
-				aState.Thumbnails.Invalidate(Old);
-				aState.Previews.Invalidate(Old);
-				
-				foreach (var Doc in aState.Documents)
-				{
-					if (tText.Equals(Doc.Path, Old, StringComparison.OrdinalIgnoreCase))
-					{
-						Doc.Path = Destination;
-					}
-					
-					if (Doc.Scene != null)
-					{
-						Doc.Scene.LastScan = -1000;
-					}
-				}
-				
-				aState.File.Path = Destination;
-				mVoxelDocuments.Capture(aState);
+				LibraryFileChanged(aState, Old, Destination);
 				Cancel(aState);
-				aState.Dock.LastScan = -1000;
 			}
 		);
+	}
+
+	internal static void LibraryFileChanged(tWindowState aState, tText aPath, tText? aRenamed = null)
+	{
+		aState.Thumbnails.Invalidate(aPath);
+		aState.Previews.Invalidate(aPath);
+		aState.Dock.LastScan = -1000;
+		if (aState.Scene != null) { aState.Scene.LastScan = -1000; }
+		if (aRenamed != null && tText.Equals(aState.File.Path, aPath, StringComparison.OrdinalIgnoreCase)) { aState.File.Path = aRenamed; }
+		
+		foreach (var Doc in aState.Documents)
+		{
+			if (aRenamed != null && tText.Equals(Doc.Path, aPath, StringComparison.OrdinalIgnoreCase)) { Doc.Path = aRenamed; }
+			if (Doc.Scene != null) { Doc.Scene.LastScan = -1000; }
+		}
 	}
 
 	internal static void Try(tWindowState aState, Action aAction)

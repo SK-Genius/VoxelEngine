@@ -14,7 +14,10 @@ internal static class mVoxelPointer
 		RotateView,
 		RotateLight,
 		VoxelAction,
+		SurfacePaint,
 		VoxelSelection,
+		MeshTransform,
+		ShapeTransform,
 		VoxelLayer,
 		MoveObjects,
 		RotateObjects,
@@ -23,6 +26,7 @@ internal static class mVoxelPointer
 	internal sealed class tPointer
 	{
 		internal tKind Kind;
+		internal mVoxelMouseBindings.tBinding? ToolsBefore;
 		internal tNat8 Button;
 		internal (tReal32 X, tReal32 Y) Start;
 		internal mV2.tV2 StartPixel;
@@ -40,14 +44,30 @@ internal static class mVoxelPointer
 		internal tKeys EditKey;
 		internal mVoxelZoomUI.tScaling? Scaling;
 		internal tInt32 ZoomSteps;
+		internal mVoxelSurfacePaint.tStroke? PaintStroke;
 	}
 
 	internal static void Down(tWindowState aState, tNat8 aButton, tReal32 aX, tReal32 aY)
 	{
-		if (aButton != 1 || aState.Pointer.Kind != tKind.None) { return; }
+		if (aState.Pointer.Kind != tKind.None) { return; }
+		
+		if (aState.Procedural.Draft != null && aButton == 1)
+		{
+			if (mVoxelShapeGizmo.Begin(aState)) { aState.Pointer.Kind = tKind.ShapeTransform; aState.Pointer.Button = aButton; }
+			return;
+		}
+		
+		if (!mVoxelMouseBindings.Begin(aState, aButton)) { return; }
+		
+		try { Start(aState, aButton, aX, aY); }
+		finally { if (aState.Pointer.Kind == tKind.None) { mVoxelMouseBindings.End(aState); } }
+	}
+
+	private static void Start(tWindowState aState, tNat8 aButton, tReal32 aX, tReal32 aY)
+	{
 		var P = aState.Pointer;
 		var Mode = aState.MouseTools.Mode;
-		P.Button = 1;
+		P.Button = aButton;
 		P.Start = (aX, aY);
 		P.StartPixel = aState.Editor.MousePos;
 		P.Moved = false;
@@ -59,7 +79,7 @@ internal static class mVoxelPointer
 		if (aState.Scene != null)
 		{
 			if (Mode == mVoxelMouseTools.tMode.Place && !P.ToggleSelection) { P.Kind = tKind.PlaceObjects; return; }
-			var Missing = mVoxelMissingAssets.Hit(aState, aX - cSidebarWidth, aY - cTabHeight);
+			var Missing = mVoxelMissingAssets.Hit(aState, aX - mVoxelEditorLayout.Left(aState), aY - cTabHeight);
 			P.Hit = Missing >= 0 ? Missing : mVoxelSceneEditor.Pick(aState, P.StartPixel);
 			
 			if (Mode is mVoxelMouseTools.tMode.Move or mVoxelMouseTools.tMode.Rotate)
@@ -94,10 +114,27 @@ internal static class mVoxelPointer
 			return;
 		}
 		
+		if (aState.Procedural.Draft != null) { return; }
+		if (aState.MeshImport != null) { if (mVoxelMeshGizmo.Begin(aState)) { P.Kind = tKind.MeshTransform; } return; }
 		if (mVoxelSelection.IsSelecting(aState)) { if (mVoxelSelection.Begin(aState)) { P.Kind = tKind.VoxelSelection; } return; }
-		if (aState.QuadView.Layers.Enabled) { if (mVoxelLayers.Begin(aState)) { P.Kind = tKind.VoxelLayer; } return; }
+		
+		if (aState.QuadView.Layers.Enabled)
+		{
+			var Origin = mVoxelEditorLayout.Origin(aState) + mVoxelQuadView.Bounds(aState.QuadView, aState.QuadView.Active).Position + mV2.V2(0, mVoxelQuadView.Header);
+			mVoxelLayers.Mouse(aState, aX, aY, Origin, mVoxelQuadView.ContentSize(aState.QuadView, aState.QuadView.Active), true);
+			if (mVoxelLayers.Begin(aState)) { P.Kind = tKind.VoxelLayer; }
+			return;
+		}
+		
+		if (mVoxelSurfacePaint.Active(aState))
+		{
+			P.Kind = tKind.SurfacePaint;
+			mVoxelSurfacePaint.Begin(aState);
+			return;
+		}
+
 		P.Kind = tKind.VoxelAction;
-		if (aState.Editor.EditMode == mVoxelEditor.tEditMode.Pick) { mVoxelEditorCommands.Sample(aState); return; }
+		if (aState.Editor.EditMode == mVoxelEditor.tEditMode.Pick) { mVoxelEditorCommands.Sample(aState, false); return; }
 		aState.Editor.Keys = (aState.MouseTools.Ellipse ? tKeys.Alt : tKeys.None) | (aState.MouseTools.Square ? tKeys.Shift : tKeys.None);
 		P.EditKey = aState.Editor.EditMode == mVoxelEditor.tEditMode.Erase ? tKeys.MouseRight : tKeys.MouseLeft;
 		Update(aState, new tKeyDown(P.EditKey));
@@ -106,6 +143,15 @@ internal static class mVoxelPointer
 	internal static void Motion(tWindowState aState, tReal32 aX, tReal32 aY)
 	{
 		var P = aState.Pointer;
+		
+		if (P.Kind == tKind.SurfacePaint)
+		{
+			mVoxelSurfacePaint.Motion(aState);
+			return;
+		}
+
+		if (P.Kind == tKind.ShapeTransform) { mVoxelShapeGizmo.Motion(aState); }
+		if (P.Kind == tKind.MeshTransform) { mVoxelMeshGizmo.Motion(aState); }
 		if (P.Kind == tKind.VoxelSelection) { mVoxelSelection.Motion(aState); }
 		if (P.Kind == tKind.VoxelLayer) { mVoxelLayers.Motion(aState); }
 		var DX = aX - P.Start.X;
@@ -129,7 +175,7 @@ internal static class mVoxelPointer
 			case tKind.RotateLight:
 			aState.LightDirection = P.LightDirection + DX / 444;
 			aState.LightHeight = Math.Clamp(P.LightHeight - DY / 324, -1, 1);
-			SetLight(aState);
+			SetLight(aState, aCommit: false);
 			break;
 			case tKind.Zoom:
 			var Steps = (tInt32)(-DY / 24);
@@ -179,8 +225,19 @@ internal static class mVoxelPointer
 		}
 		
 		var Kind = P.Kind;
-		if (Kind == tKind.VoxelLayer) { mVoxelLayers.End(aState, aInside); Reset(P); return; }
-		if (Kind == tKind.VoxelSelection) { mVoxelSelection.End(aState, aInside); Reset(P); return; }
+		
+		if (Kind == tKind.SurfacePaint)
+		{
+			mVoxelSurfacePaint.End(aState, aInside);
+			Reset(aState);
+			return;
+		}
+
+		if (Kind == tKind.ShapeTransform) { mVoxelShapeGizmo.End(aState, aInside); Reset(aState); return; }
+		if (Kind == tKind.MeshTransform) { mVoxelMeshImport.End(aState, aInside); Reset(aState); return; }
+		if (Kind == tKind.RotateLight && P.Moved) { CommitLightDirection(aState); }
+		if (Kind == tKind.VoxelLayer) { mVoxelLayers.End(aState, aInside); Reset(aState); return; }
+		if (Kind == tKind.VoxelSelection) { mVoxelSelection.End(aState, aInside); Reset(aState); return; }
 		
 		if (!aInside && Kind is tKind.VoxelAction or tKind.MoveObjects or tKind.RotateObjects or tKind.PlaceObjects)
 		{
@@ -209,12 +266,12 @@ internal static class mVoxelPointer
 			else if (Click)
 			{
 				if (P.ToggleSelection) { mVoxelSceneEditor.ToggleSelection(aState, P.Hit); }
-				else if (P.Hit >= 0 && mVoxelMissingAssets.Missing(Scene, Scene.Data.Instances[P.Hit])) { var Index = P.Hit; Reset(P); mVoxelMissingAssets.Begin(aState, Index); return; }
+				else if (P.Hit >= 0 && mVoxelMissingAssets.Missing(Scene, Scene.Data.Instances[P.Hit])) { var Index = P.Hit; Reset(aState); mVoxelMissingAssets.Begin(aState, Index); return; }
 				else if (aClicks >= 2 && aState.MouseTools.Mode == mVoxelMouseTools.tMode.Edit && P.Hit >= 0 && Scene.Data.Instances[P.Hit].Light == null)
 				{
 					var Id = Scene.Data.Assets[Scene.Data.Instances[P.Hit].AssetIndex];
 					mVoxelSceneEditor.Select(aState, P.Hit);
-					Reset(P);
+					Reset(aState);
 					mVoxelEditorFiles.OpenAsset(aState, Id);
 					return;
 				}
@@ -222,11 +279,14 @@ internal static class mVoxelPointer
 			}
 		}
 
-		Reset(P);
+		Reset(aState);
 	}
 
 	internal static void Cancel(tWindowState aState)
 	{
+		mVoxelSurfacePaint.End(aState, false);
+		mVoxelMeshImport.End(aState, false);
+		mVoxelShapeGizmo.End(aState, false);
 		mVoxelLayers.End(aState, false);
 		mVoxelSelection.End(aState, false);
 		var P = aState.Pointer;
@@ -263,14 +323,18 @@ internal static class mVoxelPointer
 		}
 		
 		
-		Reset(P);
+		Reset(aState);
 	}
 
 	internal static void Finish(tWindowState aState)
 	{
+		mVoxelSurfacePaint.End(aState, false);
+		mVoxelMeshImport.End(aState, false);
+		mVoxelShapeGizmo.End(aState, false);
 		mVoxelLayers.End(aState, false);
 		mVoxelSelection.End(aState, false);
 		var P = aState.Pointer;
+		if (P.Kind == tKind.RotateLight && P.Moved) { CommitLightDirection(aState); }
 		
 		if (aState.Scene is { Dragging: true })
 		{
@@ -286,11 +350,13 @@ internal static class mVoxelPointer
 		}
 		
 		
-		Reset(P);
+		Reset(aState);
 	}
 
-	private static void Reset(tPointer aPointer)
+	private static void Reset(tWindowState S)
 	{
+		mVoxelMouseBindings.End(S);
+		var aPointer = S.Pointer;
 		aPointer.Kind = tKind.None;
 		aPointer.EditKey = tKeys.None;
 		aPointer.Scaling = null;

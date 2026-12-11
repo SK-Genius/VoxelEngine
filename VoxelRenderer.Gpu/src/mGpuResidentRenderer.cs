@@ -13,7 +13,7 @@ using static mVoxelRenderer;
 public static partial class mGpuResidentRenderer
 {
 	public readonly record struct tShaderProgress(tInt32 Total, tInt32 Completed, tText Current);
-	private static readonly tText[] cShaderNames = ["Init", "Raster", "ObjectView", "SmoothRaster", "SmoothReduce", "SmoothBlur", "Shadow", "Clear", "Batch", "Resolve", "Pick", "Shade", "Box2x", "Selection", "ToolSetup", "ToolClear", "ToolRaster", "ToolResolve", "PreviewBounds", "Preview", "Thumbnail", "ReferenceStore", "ReferenceComposite", "Layers"];
+	private static readonly tText[] cShaderNames = ["Init", "Raster", "ObjectView", "SmoothRaster", "SmoothReduce", "SmoothBlur", "Shadow", "Clear", "Batch", "Resolve", "Pick", "Shade", "Box2x", "Selection", "ToolSetup", "ToolClear", "ToolRaster", "ToolResolve", "PreviewBounds", "Preview", "Thumbnail", "ReferenceStore", "ReferenceComposite", "Layers", "Hq3x", "PixelUpscale"];
 	public sealed class tStatistics
 	{
 		public tInt64 VoxelUploadBytes;
@@ -44,6 +44,7 @@ public static partial class mGpuResidentRenderer
 		internal tInt32 Id;
 		internal tInt64 Used;
 		internal tInt64 Bytes;
+		internal tInt32 BrickCount;
 		public tV3 Size { get; internal set; }
 		public tV3 Min { get; internal set; }
 		public tV3 Max { get; internal set; }
@@ -250,7 +251,6 @@ public static partial class mGpuResidentRenderer
 				tV2 Clip,
 				tV2 Size,
 				tSmoothingMode Smoothing,
-				tInt32 Colors,
 				tObjectView? View
 			),
 			tSpriteEntry
@@ -283,6 +283,7 @@ public static partial class mGpuResidentRenderer
 		private tCamera Camera;
 		private tCamera PatternCamera;
 		private tV3 Light;
+		private tLightColors LightColors;
 		private tV2 Size;
 		private tV2 ShadowSize;
 		private tV2 ShadowOffset;
@@ -342,6 +343,7 @@ public static partial class mGpuResidentRenderer
 				}
 				
 				var Common = Read("Common") + "\n" + Read("PointLighting");
+				var PixelImages = Read("PixelImages") + "\n" + Read("PixelFilter");
 				
 				var CompletedShaders = 0;
 				
@@ -355,7 +357,14 @@ public static partial class mGpuResidentRenderer
 					this.Programs.Add(
 						Name,
 						this.GL.Compile(
-							(Name == "Layers" ? Read("Common") : Common)
+							(
+								Name switch
+								{
+									"Layers" => Read("Common"),
+									"Hq3x" or "PixelUpscale" or "Preview" => PixelImages,
+									_ => Common,
+								}
+							)
 							+ "\n"
 							+ (Name.StartsWith("Smooth", StringComparison.Ordinal) ? Read("Smoothing") + "\n" + Read("StrictSmoothing") + "\n" : "")
 							+ Read(Name)
@@ -550,7 +559,7 @@ public static partial class mGpuResidentRenderer
 			this.V(aProgram, "shadowSize", this.ShadowSize);
 			this.V(aProgram, "shadowOffset", this.ShadowOffset);
 			this.V(aProgram, "shadowOrigin", this.ShadowOrigin);
-			this.GL.Set(aProgram, "shadowMode", (tInt32)this.ShadowMode);
+			this.GL.Set(aProgram, "shadowMode", (tInt32)(this.ShadowSize == V2() ? tShadowMode.Off : this.ShadowMode));
 			this.V(aProgram, "light", this.Light);
 		}
 
@@ -563,6 +572,7 @@ public static partial class mGpuResidentRenderer
 				return Found;
 			}
 			
+			using var Timing = new tProfileScope(ref this.AssetLoadTicks);
 			using var Scope = this.GL.Enter();
 			
 			// A mutable voxel source receives a new revision on edit; no per-frame
@@ -572,15 +582,25 @@ public static partial class mGpuResidentRenderer
 				this.RemoveAsset(Old.Key, Old.Value);
 			}
 			
-			// Binary 128³ files and their height cuts need a larger working set.
 			const tInt64 Budget = 128 * 1024 * 1024;
 			
-			if (aSource.LongLength > Budget)
+			var Asset = new tAsset
+			{
+				Size = V3(aSource.GetLength(0), aSource.GetLength(1), aSource.GetLength(2)),
+				Used = this.Generation,
+				Colors = CustomColors(aSource),
+			};
+			
+			var (Table, Bricks, Bytes) = InspectVoxels(aSource, Asset);
+			Asset.Bytes = Bytes;
+			Asset.SmoothMode = Asset.Colors.SmoothMode;
+			
+			if (Asset.Bytes > Budget)
 			{
 				throw new NotSupportedException("The voxel asset exceeds the 128 MiB cache budget.");
 			}
 			
-			while (this.Assets.Count >= 256 || this.AssetBytes + aSource.LongLength > Budget)
+			while (this.Assets.Count >= 256 || this.AssetBytes + Asset.Bytes > Budget)
 			{
 				var Old = this.Assets.MinBy(a => a.Value.Used);
 				
@@ -592,45 +612,12 @@ public static partial class mGpuResidentRenderer
 				this.RemoveAsset(Old.Key, Old.Value);
 			}
 			
-			var Asset = new tAsset
-			{
-				Id = ++this.NextAsset,
-				Size = V3(aSource.GetLength(0), aSource.GetLength(1), aSource.GetLength(2)),
-				Used = this.Generation,
-				Bytes = aSource.LongLength,
-				Buffer = this.GL.NewBuffer(),
-			};
-			
-			Asset.Materials = MaterialMask(aSource);
-			Asset.Colors = CustomColors(aSource);
-			Asset.SmoothMode = Asset.Colors.SmoothMode;
-			this.GL.UploadVoxels(Asset.Buffer, aSource);
-			this.Statistics.VoxelUploadBytes += aSource.Length;
-			// Source bounds are allocation metadata derived from the original CPU
-			// source; never read GPU bounds back to drive CPU memory management.
-			var Min = Asset.Size;
-			var Max = V3(-1);
+			Asset.Id = ++this.NextAsset;
+			Asset.Buffer = this.GL.NewBuffer();
 
-			for (var X = 0; X < Asset.Size.X; X++)
-			{
-				for (var Y = 0; Y < Asset.Size.Y; Y++)
-				{
-					for (var Z = 0; Z < Asset.Size.Z; Z++)
-					{
-						if (aSource[X, Y, Z].IsEmpty())
-						{
-							continue;
-						}
-						
-						Min = mV3.Min(Min, V3(X, Y, Z));
-						Max = mV3.Max(Max, V3(X + 1, Y + 1, Z + 1));
-					}
-				}
-			}
+			try { this.UploadVoxelSource(Asset, aSource, Table, Bricks); }
+			catch { this.GL.FreeBuffer(Asset.Buffer); throw; }
 
-			Asset.Empty = Max.X < 0;
-			Asset.Min = Asset.Empty ? V3() : Min;
-			Asset.Max = Asset.Empty ? Asset.Size : Max;
 			this.Assets.Add((aSource, aRevision), Asset);
 			this.AssetBytes += Asset.Bytes;
 			return Asset;
@@ -806,7 +793,7 @@ public static partial class mGpuResidentRenderer
 			return new(GetSpriteSize(D, (aView?.Local ?? this.Camera).M), Center, D);
 		}
 
-		private tSpriteEntry Sprite(tAsset aAsset, tInt32 aRotation, tSpriteLayout aLayout, tV2 aClip, tV2 aSize, tCustomColors aColors, tBool aSmoothing, tObjectView? aView)
+		private tSpriteEntry Sprite(tAsset aAsset, tInt32 aRotation, tSpriteLayout aLayout, tV2 aClip, tV2 aSize, tBool aSmoothing, tObjectView? aView)
 		{
 			var SceneCamera = this.Camera;
 			
@@ -816,7 +803,7 @@ public static partial class mGpuResidentRenderer
 				this.Camera.PixelStep = 1;
 				this.Camera.PixelSamples = 1;
 				this.SetPatterns(this.Camera);
-				return this.LocalSprite(aAsset, aRotation, aLayout, aClip, aSize, aColors, aSmoothing, aView);
+				return this.LocalSprite(aAsset, aRotation, aLayout, aClip, aSize, aSmoothing, aView);
 			}
 			finally { this.Camera = SceneCamera; this.SetPatterns(SceneCamera); }
 		}
@@ -827,7 +814,6 @@ public static partial class mGpuResidentRenderer
 			tSpriteLayout aLayout,
 			tV2 aClip,
 			tV2 aSize,
-			tCustomColors aColors,
 			tBool aSmoothing,
 			tObjectView? aView
 		)
@@ -844,7 +830,6 @@ public static partial class mGpuResidentRenderer
 				aClip,
 				aSize,
 				Mode,
-				Smoothing ? aColors.First.Value | (aColors.Second.Value << 8) : 0,
 				aView
 			);
 			
@@ -859,6 +844,7 @@ public static partial class mGpuResidentRenderer
 				return Found;
 			}
 			
+			using var Timing = new tProfileScope(ref this.SpriteBuildTicks);
 			using var Scope = this.GL.Enter();
 			var Size = aSize;
 			var Opaque = (aAsset.Materials & 1) != 0;
@@ -882,7 +868,7 @@ public static partial class mGpuResidentRenderer
 
 			if (Smoothing)
 			{
-				this.BuildSmoothed(aAsset, aRotation, aLayout, aClip, Entry, aColors);
+				this.BuildSmoothed(aAsset, aRotation, aLayout, aClip, Entry);
 				this.ResolveObjectView(Entry, aLayout.Size, aClip, aView);
 				this.Sprites.Add(Key, Entry);
 				this.Statistics.FrameSpritePixels += Count;
@@ -912,6 +898,7 @@ public static partial class mGpuResidentRenderer
 				var Program = this.Use("Raster");
 				this.SetCamera(Program);
 				this.V(Program, "blockSize", aAsset.Size);
+				this.GL.Set(Program, "voxelSparse", aAsset.BrickCount >= 0 ? 1 : 0);
 				this.V(Program, "cropCenter", Entry.Center);
 				this.V(Program, "spriteSize", Size);
 				this.V(Program, "spriteFullSize", aLayout.Size);
@@ -927,9 +914,9 @@ public static partial class mGpuResidentRenderer
 				this.GL.Set(Program, "rotation", aRotation);
 				this.GL.Set(Program, "materialPass", Pass);
 				this.GL.Set(Program, "phase", 0);
-				this.GL.Dispatch(aAsset.Size.X, aAsset.Size.Y * aAsset.Size.Z);
+				this.DispatchSourceVoxels(aAsset, aAsset.Size);
 				this.GL.Set(Program, "phase", 1);
-				this.GL.Dispatch(aAsset.Size.X, aAsset.Size.Y * aAsset.Size.Z);
+				this.DispatchSourceVoxels(aAsset, aAsset.Size);
 				this.GL.Set(Program, "phase", 2);
 				this.GL.Dispatch(Size.X, Size.Y);
 			}
@@ -960,6 +947,7 @@ public static partial class mGpuResidentRenderer
 				return Found;
 			}
 			
+			using var Timing = new tProfileScope(ref this.ShadowBuildTicks);
 			using var Scope = this.GL.Enter();
 			var Size = aView?.ShadowSize(aLayout.Dimensions, this.Light) ?? GetShadowSize(aLayout.Dimensions, this.Light);
 			var Entry = new tShadowEntry(this.AllocateShadow(Size.X * Size.Y), Size) { Used = this.Generation };
@@ -975,6 +963,7 @@ public static partial class mGpuResidentRenderer
 			this.SetCamera(Program);
 			this.SetObjectView(Program, aView);
 			this.V(Program, "blockSize", aAsset.Size);
+			this.GL.Set(Program, "voxelSparse", aAsset.BrickCount >= 0 ? 1 : 0);
 			this.V(Program, "shadowVoxelMin", aAsset.Min);
 			this.V(Program, "shadowVoxelSize", aAsset.Max - aAsset.Min);
 			this.V(Program, "cropCenter", aLayout.Center);
@@ -983,8 +972,7 @@ public static partial class mGpuResidentRenderer
 			this.V(Program, "baseWorld", aWorld);
 			this.GL.Set(Program, "shadowBase", Entry.Offset);
 			this.GL.Set(Program, "rotation", aRotation);
-			var Voxels = aAsset.Max - aAsset.Min;
-			this.GL.Dispatch(Voxels.X, Voxels.Y * Voxels.Z);
+			this.DispatchSourceVoxels(aAsset, aAsset.Max - aAsset.Min);
 			this.Shadows.Add(Key, Entry);
 			this.Statistics.ShadowBuilds += 1;
 			return Entry;
@@ -1004,11 +992,13 @@ public static partial class mGpuResidentRenderer
 			tV2 aShadowSize,
 			tV2 aShadowOffset,
 			tV3 aShadowOrigin = default,
-			tShadowMode aShadowMode = tShadowMode.Hard
+			tShadowMode aShadowMode = tShadowMode.Hard,
+			tLightColors? aLightColors = null
 		)
 		{
 			this.Camera = aCamera;
 			this.Light = aLight;
+			this.LightColors = aLightColors ?? tLightColors.Default;
 			this.Size = aSize;
 			this.ShadowSize = aShadowSize;
 			this.ShadowOffset = aShadowOffset;
@@ -1131,7 +1121,7 @@ public static partial class mGpuResidentRenderer
 			var Colors = aColors ?? aAsset.Colors;
 			
 			var Sprite = Visible
-			? this.Sprite(aAsset, aRotation, Layout, Projection.Clip, Projection.Size, Colors, aSmoothing, aView)
+			? this.Sprite(aAsset, aRotation, Layout, Projection.Clip, Projection.Size, aSmoothing, aView)
 			: null;
 			
 			var Shadow = HasShadow
@@ -1278,13 +1268,15 @@ public static partial class mGpuResidentRenderer
 			mPointLighting.tFrame? aLighting = null,
 			tInt32 aDepthOutlineThreshold = 0,
 			tInt32 aDepthOutlineRadius256 = 256,
-			tInt32 aSelectedInstance = -1
+			tInt32 aSelectedInstance = -1,
+			tV3? aGridColor = null
 		)
 		{
 			IntPtr Fence;
 
 			using (var Scope = this.GL.Enter())
 			{
+				this.ProfileTimestamp(1);
 				var Resolve2x = aScene && this.Camera.Samples == 2;
 				var OutputSize = Resolve2x ? this.Size / 2 : this.Size;
 				
@@ -1352,8 +1344,11 @@ public static partial class mGpuResidentRenderer
 				this.GL.Set(Resolve, "selectedInstance", aSelectedInstance);
 				this.GL.Dispatch(this.Size.X, this.Size.Y);
 				this.GL.Image(this.LastTexture);
+				this.ProfileTimestamp(2);
 				var Shade = this.Use("Shade");
 				this.SetCamera(Shade);
+				this.V(Shade, "ambientColor", this.LightColors.Ambient);
+				this.V(Shade, "directionalColor", this.LightColors.Directional);
 				this.GL.Set(Shade, "selectedInstance", aSelectedInstance);
 				
 				this.SetPointLighting(
@@ -1368,11 +1363,13 @@ public static partial class mGpuResidentRenderer
 				this.GL.Set(Shade, "gridZ", aGridZ);
 				this.GL.Set(Shade, "gridStep", Math.Max(1, aGridStep));
 				this.GL.Set(Shade, "background", aBackground);
+				this.V(Shade, "gridColor", aGridColor ?? V3(227, 233, 237));
 				this.GL.Set(Shade, "depthOutlineThreshold", aDepthOutlineThreshold);
 				this.GL.Set(Shade, "depthOutlineRadius256", Math.Clamp(aDepthOutlineRadius256, 256, 2048));
 				this.V(Shade, "sceneCenter", aCenter);
 				this.V(Shade, "cursorPosition", aCursor ?? V2(-1));
 				this.GL.Dispatch(this.Size.X, this.Size.Y);
+				this.ProfileTimestamp(3);
 
 				if (
 					aTool is var (ToolSize, ToolStart, ToolEnd, ToolAxis, ToolKeys)
@@ -1458,6 +1455,7 @@ public static partial class mGpuResidentRenderer
 				}
 				
 				this.GL.Barrier(0x20 | 0x8);
+				this.FinishGpuProfile();
 				Fence = this.GL.Fence();
 				this.Statistics.Frames += 1;
 			}
@@ -1477,6 +1475,7 @@ public static partial class mGpuResidentRenderer
 				return this.PickValue;
 			}
 			
+			using var Timing = new tProfileScope(ref this.PickTicks);
 			using var Scope = this.GL.Enter();
 			this.GL.Bind(2, this.SpriteAtlas.Buffer);
 			this.GL.Bind(3, this.FrameBuffer);
@@ -1537,6 +1536,8 @@ public static partial class mGpuResidentRenderer
 				this.GL.Image(aTexture);
 				var Program = this.Use("Thumbnail");
 				this.SetCamera(Program);
+				this.V(Program, "ambientColor", this.LightColors.Ambient);
+				this.V(Program, "directionalColor", this.LightColors.Directional);
 				this.V(Program, "previewSize", aSize);
 				this.GL.Set(Program, "instanceCount", this.Commands.Count / 16);
 				this.GL.Set(Program, "background", aBackground);
@@ -1548,7 +1549,7 @@ public static partial class mGpuResidentRenderer
 			this.GL.WaitShared(Fence);
 		}
 
-		public void StoreReferenceLayer(tInt32 aIndex, tInt32 aCount, tInt32 aAlpha)
+		public void StoreReferenceLayer(tInt32 aIndex, tInt32 aCount, tInt32 aAlpha, tV3? aTint = null)
 		{
 			if (aIndex < 0 || aIndex >= aCount || aAlpha is not (25 or 50 or 100)) { throw new ArgumentException("Invalid reference layer or alpha."); }
 			using var Scope = this.GL.Enter();
@@ -1560,6 +1561,7 @@ public static partial class mGpuResidentRenderer
 			this.SetCamera(Program);
 			this.GL.Set(Program, "referenceIndex", aIndex);
 			this.GL.Set(Program, "referenceAlpha", aAlpha / 25);
+			this.V(Program, "referenceTint", aTint ?? V3(255));
 			this.GL.Dispatch(this.Size.X, this.Size.Y);
 		}
 
@@ -1592,7 +1594,7 @@ public static partial class mGpuResidentRenderer
 			this.GL.WaitShared(Fence);
 		}
 
-		public void CopyPreview(tNat32 aTexture, tV2 aSize, tInt32 aBackground, tBool aFit = true)
+		public void CopyPreview(tNat32 aTexture, tV2 aSize, tInt32 aBackground, tBool aFit = true, mPixelUpscale.tFilter aFilter = mPixelUpscale.tFilter.Block)
 		{
 			IntPtr Fence;
 
@@ -1607,10 +1609,14 @@ public static partial class mGpuResidentRenderer
 				this.GL.Set(Bounds, "phase", 1);
 				this.GL.Dispatch(this.Size.X, this.Size.Y);
 				this.GL.Barrier(0x20);
-				this.GL.ReadImage(this.LastTexture);
+				if (!aFit) { aFilter = mPixelUpscale.tFilter.Block; }
+				if (aFilter == mPixelUpscale.tFilter.Hq3x) { this.BuildHq3x(this.LastTexture, aSize, true); }
+				this.GL.ReadImage(aFilter == mPixelUpscale.tFilter.Hq3x ? this.HqTexture : this.LastTexture);
+				this.GL.ReadImage(this.LastTexture, 2);
 				this.GL.Image(aTexture);
 				var Program = this.Use("Preview");
 				this.GL.Set(Program, "previewFit", aFit ? 1 : 0);
+				this.GL.Set(Program, "pixelFilter", (tInt32)aFilter);
 				this.V(Program, "previewSize", aSize);
 				this.GL.Set(Program, "background", aBackground);
 				this.GL.Dispatch(aSize.X, aSize.Y);
@@ -1707,6 +1713,7 @@ public static partial class mGpuResidentRenderer
 			{
 				this.GL.FreeTexture(this.OwnedTexture);
 				this.GL.FreeTexture(this.SampleTexture);
+				this.GL.FreeTexture(this.HqTexture);
 			}
 			
 			this.GL.Dispose();

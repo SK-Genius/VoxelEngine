@@ -39,7 +39,7 @@ internal static partial class mVoxelEditorFiles
 		{
 			if (aState.Scene != null || mVoxelSelection.HasSelection(aState) || mVoxelSelection.IsSelecting(aState)) { aP.AddText("ID: " + Asset.Id); }
 
-			if (aP.AddButton(new("file-rename"), "Edit name / tags"))
+			if (mVoxelChrome.Button(aP, aState, "file-rename", mVoxelIcons.tIcon.Rename, "Edit name / tags", "Edit name / tags"))
 			{
 				aState.File.Name = Asset.Name;
 				aState.File.Tags = tText.Join(", ", Asset.Tags);
@@ -48,6 +48,8 @@ internal static partial class mVoxelEditorFiles
 				CancelInteraction(aState);
 			}
 		}
+
+		if (aState.Scene == null && aState.Animation is not { ShowTimeline: true } && mVoxelChrome.Button(aP, aState, "animation-create", mVoxelIcons.tIcon.Timeline, "Open animation timeline", "Open animation timeline")) { mVoxelAnimationEditor.Convert(aState); }
 
 		if (aState.File.Error.Length > 0)
 		{
@@ -70,6 +72,8 @@ internal static partial class mVoxelEditorFiles
 	)
 	{
 		var State = aState.File;
+		var Opening = State.Dialog != State.DrawnDialog;
+		State.DrawnDialog = State.Dialog;
 		
 		if (State.Dialog == tDialog.None)
 		{
@@ -77,6 +81,8 @@ internal static partial class mVoxelEditorFiles
 		}
 		
 		var Root = aRoot.RequireOpenPanel();
+		var Focus = Opening ? InitialFocus(State) : Root.State.Focus;
+		tUIId? NextFocus = null;
 		var Browser = State.Dialog == tDialog.Open;
 		
 		var Size = (
@@ -90,12 +96,14 @@ internal static partial class mVoxelEditorFiles
 		);
 		
 		var Pos = ((Root.Draw.Size.X - Size.X) / 2, (Root.Draw.Size.Y - Size.Y) / 2);
-		var Enter = aInput.IsPressed(SDL3.SDL.Keycode.Return) || aInput.IsPressed(SDL3.SDL.Keycode.KpEnter);
+		var Enter = !Opening && (aInput.IsPressed(SDL3.SDL.Keycode.Return) || aInput.IsPressed(SDL3.SDL.Keycode.KpEnter));
+		if (Opening) { aInput = aInput with { KeysPressed = aInput.KeysPressed.Remove(SDL3.SDL.Keycode.Return).Remove(SDL3.SDL.Keycode.KpEnter) }; }
 
 		using var Dialog = new mRef.tRef<tUIPanel>(
 			Root with
 			{
 				Input = aInput,
+				State = Root.State with { Focus = Focus },
 				Draw = new(
 					Pos,
 					Size,
@@ -120,6 +128,22 @@ internal static partial class mVoxelEditorFiles
 				{
 					switch (State.Dialog)
 					{
+						case tDialog.ImportMesh:
+						aP.AddText("Import 3D Mesh Model");
+						aP.AddTextInput(new("mesh-import-path"), ref State.MeshPath, "OBJ / GLB / glTF file path", T => T with { Length = Size.X - 32 });
+						
+						if (mVoxelChrome.Button(aP, aState, "mesh-import-browse", mVoxelIcons.tIcon.Folder, "Browse for a mesh", "Browse for an OBJ, GLB or glTF file", aCaption: "Browse..."))
+						{
+							using var Picker = new System.Windows.Forms.OpenFileDialog { Filter = "3D meshes (*.obj;*.glb;*.gltf)|*.obj;*.glb;*.gltf", CheckFileExists = true };
+							if (Picker.ShowDialog() == System.Windows.Forms.DialogResult.OK) { State.MeshPath = Picker.FileName; }
+						}
+						
+						if (mVoxelChrome.Button(aP, aState, "mesh-import-open", mVoxelIcons.tIcon.Open, "Open mesh preview", "Open mesh preview | Enter", aCaption: "Open preview") || Enter && (Focus == null || Focus == new tUIId("mesh-import-path"))) { mVoxelMeshImport.Open(aState, State.MeshPath); }
+						if (State.Error.Length > 0) { aP.AddText(State.Error, T => T with { Color = new(255, 128, 128) }); }
+						break;
+						case tDialog.LibraryDelete:
+						mVoxelLibrary.DrawDeleteDialog(aP, aState, Size.X - 32);
+						break;
 						case tDialog.New:
 						aP.AddText("New file in a separate tab");
 
@@ -127,20 +151,26 @@ internal static partial class mVoxelEditorFiles
 							a => a with { MinSpacing = 4 },
 							aRow =>
 							{
-								if (aRow.AddButton(new("file-new-sprite"), "Voxel model"))
+								if (mVoxelChrome.Button(aRow, aState, "file-new-sprite", mVoxelIcons.tIcon.Voxel, "Voxel model", "New voxel model", !State.NewScene && !State.NewAnimation, aCaption: "Voxel"))
 								{
 									State.NewScene = false;
+									State.NewAnimation = false;
+									NextFocus = new("file-edge");
 								}
 								
-								if (aRow.AddButton(new("file-new-scene"), "Scene (.venv)"))
+								if (mVoxelChrome.Button(aRow, aState, "file-new-scene", mVoxelIcons.tIcon.Scene, "Scene", "New scene (.venv)", State.NewScene, aCaption: "Scene"))
 								{
 									State.NewScene = true;
+									State.NewAnimation = false;
+									NextFocus = new("file-create");
 								}
+								
+								if (mVoxelChrome.Button(aRow, aState, "file-new-animation", mVoxelIcons.tIcon.Timeline, "Animation", "New animation (.van)", State.NewAnimation, aCaption: "Animation")) { State.NewScene = false; State.NewAnimation = true; NextFocus = new("file-edge"); }
 							}
 						);
 
 						aP.AddText(
-							State.NewScene ? "Empty environment with linked assets" : "Empty voxel model"
+							State.NewScene ? "Empty environment with linked assets" : State.NewAnimation ? "Empty voxel animation" : "Empty voxel model"
 						);
 
 						if (!State.NewScene)
@@ -168,8 +198,8 @@ internal static partial class mVoxelEditorFiles
 						}
 
 						if (
-							aP.AddButton(new("file-create"), "Create")
-							|| Enter && Root.State.Focus == new tUIId("file-edge")
+							mVoxelChrome.Button(aP, aState, "file-create", mVoxelIcons.tIcon.Add, "Create", "Create document | Enter", aCaption: "Create")
+							|| Enter && (Focus == null || Focus == new tUIId("file-edge"))
 						)
 						{
 							New(aState);
@@ -187,7 +217,7 @@ internal static partial class mVoxelEditorFiles
 								{
 									if (Row.AddButton(new("missing-scope-one"), "This object", Style => Style with { BackgroundStyle = Style.BackgroundStyle with { Color = !State.MissingAll ? new(30, 131, 188) : new(35, 50, 63) } })) { State.MissingAll = false; }
 									if (Row.AddButton(new("missing-scope-all"), "All matching objects", Style => Style with { BackgroundStyle = Style.BackgroundStyle with { Color = State.MissingAll ? new(30, 131, 188) : new(35, 50, 63) } })) { State.MissingAll = true; }
-									if (Row.AddButton(new("missing-remove"), "Remove placeholder")) { mVoxelMissingAssets.Remove(aState); Cancel(aState); }
+									if (mVoxelChrome.Button(Row, aState, "missing-remove", mVoxelIcons.tIcon.Delete, "Remove placeholder", "Remove the missing object placeholder")) { mVoxelMissingAssets.Remove(aState); Cancel(aState); }
 								}
 							);
 							
@@ -198,11 +228,16 @@ internal static partial class mVoxelEditorFiles
 						DrawBrowser(aP, aState, aContext, Size);
 						
 						if (
-							aP.AddButton(
-								new("file-open-confirm"),
-								State.MissingInstance >= 0 ? "Replace" : State.SelectingAsset ? "Use asset" : "Open in tab"
+							mVoxelChrome.Button(
+								aP,
+								aState,
+								"file-open-confirm",
+								mVoxelIcons.tIcon.Open,
+								State.MissingInstance >= 0 ? "Replace object" : State.SelectingAsset ? "Use asset" : "Open in tab",
+								"Open the selected file | Enter",
+								aCaption: State.MissingInstance >= 0 ? "Replace" : State.SelectingAsset ? "Use asset" : "Open"
 							)
-							|| Enter && Root.State.Focus == new tUIId("file-name")
+							|| Enter && Focus == new tUIId("file-name")
 						)
 						{
 							Open(aState);
@@ -252,16 +287,21 @@ internal static partial class mVoxelEditorFiles
 							aP.AddText(
 								aState.Scene != null
 								? "Extension: .venv"
-								: $".vxx / {aState.Editor.TargetBlock.GetLength(0)}Â³ voxels"
+								: $"{(aState.Animation == null ? mVoxelSprite.cExtension : mVoxelAnimation.cExtension)} / {aState.Editor.TargetBlock.GetLength(0)}Â³ voxels"
 							);
 						}
 
 						if (
-							aP.AddButton(
-								new(Grouping ? "file-group-confirm" : Renaming ? "file-rename-confirm" : "file-save-confirm"),
-								Renaming ? "Rename" : "Save"
+							mVoxelChrome.Button(
+								aP,
+								aState,
+								Grouping ? "file-group-confirm" : Renaming ? "file-rename-confirm" : "file-save-confirm",
+								Renaming ? mVoxelIcons.tIcon.Rename : mVoxelIcons.tIcon.Save,
+								Renaming ? "Rename" : "Save",
+								Renaming ? "Save name and tags | Enter" : "Save | Enter",
+								aCaption: Renaming ? "Rename" : "Save"
 							)
-							|| Enter && Root.State.Focus == new tUIId("file-name")
+							|| Enter && (Focus == null || Focus?.Value is "file-name" or "file-tags")
 						)
 						{
 							if (Grouping)
@@ -299,12 +339,12 @@ internal static partial class mVoxelEditorFiles
 						aP.AddText("Unsaved changes in this tab");
 						aP.AddText("Save before closing?");
 						
-						if (aP.AddButton(new("file-unsaved-save"), "Save"))
+						if (mVoxelChrome.Button(aP, aState, "file-unsaved-save", mVoxelIcons.tIcon.Save, "Save", "Save before closing | Enter", aCaption: "Save") || Enter && Focus == null)
 						{
 							Save(aState, aContext);
 						}
 
-						if (aP.AddButton(new("file-unsaved-discard"), "Discard"))
+						if (mVoxelChrome.Button(aP, aState, "file-unsaved-discard", mVoxelIcons.tIcon.Delete, "Discard changes", "Close without saving changes", aCaption: "Discard changes"))
 						{
 							if (State.Pending == tAction.Close)
 							{
@@ -320,7 +360,7 @@ internal static partial class mVoxelEditorFiles
 						aP.AddText("File already exists");
 						aP.AddText("Replace existing file?");
 						
-						if (aP.AddButton(new("file-overwrite"), "Replace"))
+						if (mVoxelChrome.Button(aP, aState, "file-overwrite", mVoxelIcons.tIcon.SaveAs, "Replace existing file", "Replace existing file", aCaption: "Replace"))
 						{
 							SaveTo(aState, aContext, State.OverwritePath!);
 						}
@@ -328,7 +368,7 @@ internal static partial class mVoxelEditorFiles
 						break;
 					}
 
-					if (aP.AddButton(new("file-cancel"), "Cancel"))
+					if (State.Dialog != tDialog.None && mVoxelChrome.Button(aP, aState, State.Dialog == tDialog.ImportMesh ? "mesh-import-cancel" : "file-cancel", mVoxelIcons.tIcon.Close, "Cancel", "Cancel dialog | Esc", aCaption: "Cancel"))
 					{
 						Cancel(aState);
 					}
@@ -354,7 +394,7 @@ internal static partial class mVoxelEditorFiles
 			mUI.AddElementDraw(
 				Root with
 				{
-					State = Panel.State,
+					State = State.Dialog == tDialog.New && NextFocus is { } Next ? Panel.State with { Focus = Next } : Panel.State,
 					AutomationRequests = Panel.AutomationRequests,
 					FocusOrderCurrent = Panel.FocusOrderCurrent,
 				},
@@ -362,6 +402,14 @@ internal static partial class mVoxelEditorFiles
 			)
 		);
 	}
+
+	private static tUIId? InitialFocus(tFileState aState) => aState.Dialog switch
+	{
+		tDialog.ImportMesh => new("mesh-import-path"),
+		tDialog.New when !aState.NewScene => new("file-edge"),
+		tDialog.SaveAs or tDialog.Rename or tDialog.Group => new("file-name"),
+		_ => null,
+	};
 
 	private static void DrawBrowser(
 		mRef.tRef<tUIPanel> aP,
@@ -442,7 +490,7 @@ internal static partial class mVoxelEditorFiles
 						}
 					}
 
-					if (aRow.AddButton(new("file-filter-clear"), "x", a => a with { PaddingX = 4, PaddingY = 4 }))
+					if (mVoxelChrome.Button(aRow, aState, "file-filter-clear", mVoxelIcons.tIcon.Close, "Clear filter", "Clear the file and tag filter", aWidth: 28, aHeight: 28))
 					{
 						State.Query = "";
 						State.Scroll = 0;
@@ -450,7 +498,7 @@ internal static partial class mVoxelEditorFiles
 				}
 			);
 		}
-		else if (aP.AddButton(new("file-filter-clear"), "Clear filter", a => a with { PaddingY = 4 }))
+		else if (mVoxelChrome.Button(aP, aState, "file-filter-clear", mVoxelIcons.tIcon.Close, "Clear filter", "Clear the file filter", aWidth: 28, aHeight: 28))
 		{
 			State.Query = "";
 			State.Scroll = 0;
@@ -487,7 +535,7 @@ internal static partial class mVoxelEditorFiles
 				
 				var Detail =
 				State.OpenScenes ? ".venv"
-				: HasId ? Asset.IsGroup ? $"{Asset.Id} .vgrp" : $"{Asset.Id} .vxx ({Asset.Edge}Â³)"
+				: HasId ? Asset.IsGroup ? $"{Asset.Id} .vgrp" : $"{Asset.Id} {Path.GetExtension(Asset.Path)} ({Asset.Edge}Â³)"
 				: Path.GetExtension(Name);
 				
 				if (

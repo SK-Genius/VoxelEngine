@@ -189,7 +189,16 @@ internal static class PaintChecks
 			Invoke("edit-mode-Build");
 			Draw();
 			State.Editor.SelectedColor = RGB(4, 0, 1);
-			Click(Point);
+			var BuildCanvas = State.Editor.Canvas;
+			
+			var BuildPoint = (
+				from X in Enumerable.Range(0, BuildCanvas.Size.X)
+				from Y in Enumerable.Range(0, BuildCanvas.Size.Y)
+				where !BuildCanvas.Color[X, Y].IsEmpty() && BuildCanvas.Normal[X, Y] == Surface[0].Normal
+				select V2(X, Y)
+			).First();
+			
+			Click(BuildPoint);
 			
 			Check(
 				State.Editor.EditMode == mVoxelEditor.tEditMode.Build
@@ -198,7 +207,7 @@ internal static class PaintChecks
 			);
 		}
 
-		return Checks;
+		return Checks + SurfacePaintChecks.Run(aContext);
 		
 		void Check(tBool aCondition, tText aMessage)
 		{

@@ -2,6 +2,27 @@ using static mVoxelRenderer;
 
 public static class mBlockModifier
 {
+	public static tColor[,,] ScaleBlocky(this tColor[,,] aSource, tInt32 aFactor)
+	{
+		if (aFactor < 1) { throw new System.ArgumentOutOfRangeException(nameof(aFactor)); }
+		var Size = aSource.GetSize();
+		var Result = new tColor[checked(Size.X * aFactor), checked(Size.Y * aFactor), checked(Size.Z * aFactor)];
+
+		for (var X = 0; X < Result.GetLength(0); X++)
+		{
+			var SourceX = X / aFactor;
+			
+			for (var Y = 0; Y < Result.GetLength(1); Y++)
+			{
+				var SourceY = Y / aFactor;
+				for (var Z = 0; Z < Result.GetLength(2); Z++) { Result[X, Y, Z] = aSource[SourceX, SourceY, Z / aFactor]; }
+			}
+		}
+
+		CopyCustomColors(aSource, Result);
+		return Result;
+	}
+
 	[Pure, MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static tColor[,,] Scale3Smooth(this tColor[,,] a)
 	=> a.Scale3Shrink();
@@ -76,10 +97,7 @@ public static class mBlockModifier
 			}
 		}
 
-		var Colors = CustomColors(a);
-		CustomColors(Result).First = Colors.First;
-		CustomColors(Result).Second = Colors.Second;
-		CustomColors(Result).SmoothMode = Colors.SmoothMode;
+		CopyCustomColors(a, Result);
 		return Result;
 	}
 }

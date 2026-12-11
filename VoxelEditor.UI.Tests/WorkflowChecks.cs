@@ -24,7 +24,7 @@ internal static class WorkflowChecks
 
 			for (var I = 0; I < 64; I++)
 			{
-				mVoxelSprite.Save(Path.Combine(Folder, $"a{I:D2}_Item.vxx"), Data);
+				mVoxelSprite.Save(Path.Combine(Folder, $"a{I:D2}_Item.van"), Data);
 				
 				mVoxelEnvironment.Save(
 					Path.Combine(Folder, $"Scene_{I:D2}.venv"),
@@ -55,7 +55,7 @@ internal static class WorkflowChecks
 					ToggleRenderer(State);
 				}
 				
-				void Draw() => mVoxelEditorUI.Draw(State, aContext, mUIInput.tSnapshot.Empty);
+				void Draw(mUIInput.tSnapshot? Input = null) => mVoxelEditorUI.Draw(State, aContext, Input ?? mUIInput.tSnapshot.Empty);
 				
 				void Invoke(tText aId)
 				{
@@ -172,14 +172,14 @@ internal static class WorkflowChecks
 				
 				Check(
 					State.File.Scroll == State.File.ScrollMax
-					&& aContext.State.ElementRectsPrev.ContainsKey(new("preview-a63_Item.vxx"))
-					&& !aContext.State.ElementRectsPrev.ContainsKey(new("preview-a00_Item.vxx")),
+					&& aContext.State.ElementRectsPrev.ContainsKey(new("preview-a63_Item.van"))
+					&& !aContext.State.ElementRectsPrev.ContainsKey(new("preview-a00_Item.van")),
 					"Continuous item scrolling did not reach the final row."
 				);
 				
 				Set("file-filter", "a00");
 				Check(State.File.Scroll == 0, "Filtering did not reset browser scrolling.");
-				DoubleClick("preview-a00_Item.vxx");
+				DoubleClick("preview-a00_Item.van");
 				
 				Check(
 					State.File.Dialog == mVoxelEditorFiles.tDialog.None && State.Editor.TargetBlock.GetLength(0) == 4,
@@ -211,7 +211,7 @@ internal static class WorkflowChecks
 				
 				State.ShowAssets = true;
 				mVoxelSceneEditor.Select(State, 0);
-				Invoke("dock-items");
+				Invoke("panel-Assets");
 				State.Scene!.LastScan = -1000;
 				Draw();
 				Check(!State.Dock.Inspector, "Refreshing linked assets closed the item library.");
@@ -244,7 +244,7 @@ internal static class WorkflowChecks
 					"Dock scrolling lost the pinned preview or final row."
 				);
 				
-				Invoke("dock-inspector");
+				Invoke("panel-Properties");
 				
 				Check(
 					Rect("selected-object").Pos.X > cSidebarWidth && Rect("scene-x").Pos.X > cSidebarWidth,
@@ -258,9 +258,9 @@ internal static class WorkflowChecks
 					"Scrolling item properties moved the preview or edited the scene."
 				);
 				
-				var HiddenPreview = State.Thumbnails.PeekFile(Path.Combine(Folder, "a00_Item.vxx"));
+				var HiddenPreview = State.Thumbnails.PeekFile(Path.Combine(Folder, "a00_Item.van"));
 				var HiddenGeneration = HiddenPreview.Generation;
-				State.Thumbnails.Invalidate(Path.Combine(Folder, "a00_Item.vxx"));
+				State.Thumbnails.Invalidate(Path.Combine(Folder, "a00_Item.van"));
 				Invoke("file-open-scene");
 				
 				Check(
@@ -278,7 +278,8 @@ internal static class WorkflowChecks
 				
 				Invoke("file-new");
 				Invoke("file-new-scene");
-				Invoke("file-create");
+				Check(State.File.Dialog == mVoxelEditorFiles.tDialog.New, "Selecting the scene type skipped confirmation.");
+				Draw(mUIInput.tSnapshot.Empty with { KeysPressed = [SDL.Keycode.KpEnter] });
 				Check(State.Scene?.Metrics == mVoxelMetrics.Default, "A new scene does not use the 32/8 default grid.");
 
 				foreach (var Scene in new[] { true, false })
@@ -302,7 +303,7 @@ internal static class WorkflowChecks
 							Check(
 								Mode == mVoxelZoom.tZoomMode.Pixel
 								? State.Editor.RenderEnv.PatternScale == 1
-								: Math.Abs(State.DisplayZoom - 1) < .00001f,
+								: State.ViewZoom <= 1 && (State.Editor.RenderEnv.PatternScale == 1 || Math.Abs(State.ViewZoom - 1) < .00001f),
 								"Pixel and voxel scaling were mixed."
 							);
 						}

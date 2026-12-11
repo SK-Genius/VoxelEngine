@@ -1,3 +1,5 @@
+uniform ivec3 ambientColor, directionalColor;
+
 void main() {
 	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 	if (!inside(p, previewSize.xy))
@@ -24,8 +26,9 @@ void main() {
 				if (value.x == 0 || d > depth || (d == depth && transparentWinner && layer == 0)) continue;
 				depth = d; transparentWinner = layer == 1;
 				ivec3 normal = normalOf(value.z);
-				int h = 50 + max(0, normal.x * light.x + normal.y * light.y - normal.z * light.z) / 9;
-				color = rgba(rgb(clamp((colorRgb(materialColor(value.x, a.material.x)) * h) >> 8, ivec3(0), ivec3(255))));
+				int direct = max(0, normal.x * light.x + normal.y * light.y - normal.z * light.z) / 9;
+				ivec3 irradiance = ambientColor * 255 + directionalColor * direct;
+				color = rgba(rgb(clamp(colorRgb(materialColor(value.x, a.material.x)) * irradiance / (255 * 256), ivec3(0), ivec3(255))));
 			}
 		}
 	}

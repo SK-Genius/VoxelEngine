@@ -33,9 +33,27 @@ internal static partial class mVoxelSceneEditor
 			aP.AddText("No asset selected yet.");
 		}
 		
-		if (Selected && !IsLight && mVoxelMissingAssets.Missing(Scene, Scene.Data.Instances[Scene.Selected]) && aP.AddButton(new("scene-repair-missing"), "Replace or remove missing object")) { mVoxelMissingAssets.Begin(aState, Scene.Selected); }
+		if (Selected && !IsLight && mVoxelMissingAssets.Missing(Scene, Scene.Data.Instances[Scene.Selected]) && mVoxelChrome.Button(aP, aState, "scene-repair-missing", mVoxelIcons.tIcon.Search, "Find replacement", "Replace or remove the missing object", aCaption: "Find replacement")) { mVoxelMissingAssets.Begin(aState, Scene.Selected); }
 
 		DrawRotation(aP, aState);
+		
+		if (Selected && Scene.Linked.TryGetValue(Scene.AssetId, out var AnimationAsset) && AnimationAsset.Animation is { Mode: mVoxelAnimation.tMode.Collection } Collection)
+		{
+			var Item = Scene.Data.Instances[Scene.Selected];
+			
+			aP.AddListH(
+				S => S with { MinSpacing = 4 },
+				Row =>
+				{
+					Row.AddText($"Frame {Item.Frame + 1}/{Collection.Frames.Count}");
+					
+					foreach (var Delta in new[] { -1, 1 })
+					{
+						if (mVoxelChrome.Button(Row, aState, Delta < 0 ? "scene-frame-previous" : "scene-frame-next", Delta < 0 ? mVoxelIcons.tIcon.PreviousFrame : mVoxelIcons.tIcon.NextFrame, Delta < 0 ? "Previous frame" : "Next frame", "Change the frame of the selected object", aWidth: 28, aHeight: 28)) { mVoxelHistory.Begin(aState); Item.Frame = System.Math.Clamp(Item.Frame + Delta, 0, Collection.Frames.Count - 1); Scene.KnownBounds.Clear(); Scene.ExpandedStamp = null; Scene.LightingStamp = 0; mVoxelHistory.Commit(aState); }
+					}
+				}
+			);
+		}
 
 		aP.AddText("POSITION / ORIENTATION", a => a with { Color = new(160, 190, 211) });
 
@@ -66,7 +84,7 @@ internal static partial class mVoxelSceneEditor
 						{
 							var Id = A == 2 ? Turns > 0 ? "scene-rotate" : "scene-rotate-left" : "scene-rotate-" + Name.ToLowerInvariant() + (Turns < 0 ? "-left" : "");
 							var Shortcut = A == 2 ? Turns > 0 ? " | Ctrl+Right" : " | Ctrl+Left" : "";
-							if (mVoxelChrome.Button(Row, aState, Id, mVoxelIcons.tIcon.Rotate, $"Rotate {Name} {Turns * 90} degrees", $"Rotate around {Name} by {Turns * 90} degrees" + Shortcut, aCaption: Turns > 0 ? "+90" : "-90")) { TurnAxis(aState, A, Turns); }
+							if (mVoxelChrome.Button(Row, aState, Id, Turns < 0 ? mVoxelIcons.tIcon.RotateLeft : mVoxelIcons.tIcon.RotateRight, $"Rotate {Name} {Turns * 90} degrees", $"Rotate around {Name} by {Turns * 90} degrees" + Shortcut, aCaption: Turns > 0 ? "+90" : "-90")) { TurnAxis(aState, A, Turns); }
 						}
 						
 						var MirrorShortcut = A == 0 ? " | M" : A == 1 ? " | Shift+M" : "";

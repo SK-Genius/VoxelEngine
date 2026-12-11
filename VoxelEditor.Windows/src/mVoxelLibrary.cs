@@ -11,21 +11,12 @@ internal static partial class mVoxelLibrary
 {
 	internal sealed class tFolder
 	{
-		internal tText SceneQuery = "";
 		internal tText ItemQuery = "";
 		internal mVoxelItemFilter.tKind ItemType;
-		internal tText SelectedScene = "";
-		internal tText SelectedItem = "";
 		internal tText SelectedPath = "";
-		internal readonly mVoxelMetadata.tScroll Details = new();
-		internal tText[] Scenes = [];
 		internal tText[] Items = [];
-		internal tReal32 SceneScroll;
-		internal tReal32 SceneScrollMax;
 		internal tReal32 ItemScroll;
 		internal tReal32 ItemScrollMax;
-		internal tReal32 SceneTagScroll;
-		internal tReal32 SceneTagScrollMax;
 		internal tReal32 ItemTagScroll;
 		internal tReal32 ItemTagScrollMax;
 		internal tInt64 LastScan = -1000;
@@ -38,10 +29,20 @@ internal static partial class mVoxelLibrary
 		internal tText Edge = "32";
 		internal tText Error = "";
 		internal tInt32 FolderPage;
+		internal tInt32 FolderPageSize;
+		internal tText PagedDirectory = "";
 		internal (tText Root, tText Assets, tText Settings, tText Current)? DirectoryContext;
 		internal tInt64 LastDirectoryScan = -1000;
 		internal tText[] DirectoryPaths = [];
+		internal tTools? Tools;
+		internal readonly tDock Dock = new();
 		internal readonly Dictionary<tText, tFolder> Folders = new(StringComparer.OrdinalIgnoreCase);
+
+		internal void ClearTools()
+		{
+			Tools?.Dispose();
+			Tools = null;
+		}
 	}
 
 	internal static void Ensure(tWindowState aState)
@@ -99,15 +100,7 @@ internal static partial class mVoxelLibrary
 		catch (Exception Error) when (Error is IOException or UnauthorizedAccessException) { return []; }
 	}
 	
-	internal static tText Id(tBool aScene, tText aPath) =>
-	"library-" + (aScene ? "scene-" : "item-") + Path.GetFullPath(aPath);
-
-	private static tText DetailsText(tFolder aFolder)
-	{
-		if (aFolder.SelectedPath.Length == 0) { return "No element selected"; }
-		var Asset = Info(aFolder.SelectedPath);
-		return "Name: " + Asset.Name + "\n" + mVoxelMetadata.Identity(Asset);
-	}
+	internal static tText Id(tText aPath) => "library-item-" + Path.GetFullPath(aPath);
 
 	private static void Refresh(tWindowState aState)
 	{
@@ -129,8 +122,8 @@ internal static partial class mVoxelLibrary
 			.Order(StringComparer.OrdinalIgnoreCase)
 			.ToArray();
 			
-			Folder.Scenes = Files.Where(a => mVoxelEnvironment.IsEnvironment(a) && !mVoxelGroups.IsGroup(a)).ToArray();
-			Folder.Items = Files.Where(mVoxelGroups.IsItem).ToArray();
+			Folder.Items = Files.Where(a => mVoxelGroups.IsItem(a) || mVoxelEnvironment.IsEnvironment(a)).ToArray();
+			if (Folder.SelectedPath.Length > 0 && !Folder.Items.Contains(Folder.SelectedPath, StringComparer.OrdinalIgnoreCase)) { Folder.SelectedPath = ""; }
 			State.Error = "";
 		}
 		catch (Exception Error) when (Error is IOException or UnauthorizedAccessException)
@@ -139,15 +132,9 @@ internal static partial class mVoxelLibrary
 		}
 	}
 
-	private static tText[] Filter(tFolder aFolder, tBool aScenes) =>
-	(aScenes ? aFolder.Scenes : aFolder.Items)
-	.Where(
-		a =>
-		{
-			if (!aScenes && !mVoxelItemFilter.Matches(aFolder.ItemType, mVoxelGroups.IsGroup(a))) { return false; }
-			var Query = aScenes ? aFolder.SceneQuery : aFolder.ItemQuery;
-			return mVoxelAssets.Matches(Info(a), Query);
-		}
+	private static tText[] Filter(tFolder aFolder) => aFolder.Items.Where(
+		a => mVoxelItemFilter.Matches(aFolder.ItemType, a)
+		&& (tText.IsNullOrWhiteSpace(aFolder.ItemQuery) || mVoxelAssets.Matches(Info(a), aFolder.ItemQuery))
 	)
 	.ToArray();
 
@@ -210,8 +197,9 @@ internal static partial class mVoxelLibrary
 		);
 		
 		var Paths = Directories(aState);
-		var Width = Root.Draw.Size.X - 24;
-		var FooterHeight = 0f;
+		var DockWidth = Math.Min(360, Root.Draw.Size.X * .47f);
+		var LeftWidth = Root.Draw.Size.X - DockWidth;
+		var Width = LeftWidth - 24;
 
 		Panel.With<mUIButton.tStyle>(
 			a => a with { PaddingX = 6, PaddingY = 5 },
@@ -220,14 +208,23 @@ internal static partial class mVoxelLibrary
 				a => a with { Padding = tUIPadding.All(12), MinSpacing = 6 },
 				aP =>
 				{
-					var Count = Math.Max(1, (tInt32)(Root.Draw.Size.X - 92) / 156);
+					var Count = Math.Max(1, (tInt32)(LeftWidth - 92) / 156);
+					
+					if (State.PagedDirectory != State.Directory || State.FolderPageSize != Count)
+					{
+						var Index = Array.FindIndex(Paths, PathName => PathName.Equals(State.Directory, StringComparison.OrdinalIgnoreCase));
+						State.PagedDirectory = State.Directory;
+						State.FolderPageSize = Count;
+						State.FolderPage = Math.Max(0, Index) / Count;
+					}
+					
 					State.FolderPage = Math.Clamp(State.FolderPage, 0, Math.Max(0, (Paths.Length - 1) / Count));
 
 					aP.AddListH(
 						a => a with { MinSpacing = 6 },
 						aRow =>
 						{
-							if (aRow.AddButton(new("library-folder-prev"), "<"))
+							if (mVoxelChrome.Button(aRow, aState, "library-folder-prev", mVoxelIcons.tIcon.Left, "Previous folders", "Previous folder page", aWidth: 28, aHeight: 28))
 							{
 								State.FolderPage = Math.Max(0, State.FolderPage - 1);
 							}
@@ -261,7 +258,7 @@ internal static partial class mVoxelLibrary
 								}
 							}
 
-							if (aRow.AddButton(new("library-folder-next"), ">"))
+							if (mVoxelChrome.Button(aRow, aState, "library-folder-next", mVoxelIcons.tIcon.Right, "Next folders", "Next folder page", aWidth: 28, aHeight: 28))
 							{
 								State.FolderPage = Math.Min(
 									Math.Max(0, (Paths.Length - 1) / Count),
@@ -275,12 +272,12 @@ internal static partial class mVoxelLibrary
 						a => a with { MinSpacing = 8 },
 						aRow =>
 						{
-							if (aRow.AddButton(new("library-new-scene"), "New scene"))
+							if (mVoxelChrome.Button(aRow, aState, "library-new-scene", mVoxelIcons.tIcon.Scene, "New scene", "Create a scene in a new tab", aCaption: "New scene"))
 							{
 								New(aState, true);
 							}
 							
-							if (aRow.AddButton(new("library-new-item"), "New item"))
+							if (mVoxelChrome.Button(aRow, aState, "library-new-item", mVoxelIcons.tIcon.Voxel, "New item", "Create a voxel model in a new tab", aCaption: "New item"))
 							{
 								New(aState, false);
 							}
@@ -297,61 +294,39 @@ internal static partial class mVoxelLibrary
 								}
 							);
 							
-							aRow.AddText("Voxels | Double-click: open");
 						}
 					);
 
-					FooterHeight = Math.Max(24, mVoxelMetadata.Height(DetailsText(State.Folders[State.Directory]), Width, Root, 88));
-					
-					var Available = MathF.Max(
-						160,
-						Height - 36 - FooterHeight - mVoxelScrollUI.ContentHeight(aP) - (State.Error.Length > 0 ? 20 : 0)
-					);
-					
-					var Half = (Available - 6) / 2;
-					var TextPanel = aP.RequireOpenPanel();
-					var TextHeight = TextPanel.GetStyle(() => mUIText.tStyle.Default).Resolve(TextPanel).Height;
-					var Minimum = mVoxelThumbnails.cSize / aContext.Scale + 136 + 6 * TextHeight;
-					
-					if (Half < Minimum && Width >= 600)
-					{
-						aP.AddListH(
-							a => a with { MinSpacing = 6 },
-							aRow =>
-							{
-								Files(aRow, aState, aContext, true, (Width - 6) / 2, Available);
-								Files(aRow, aState, aContext, false, (Width - 6) / 2, Available);
-							}
-						);
-					}
-					else
-					{
-						Files(aP, aState, aContext, true, Width, Half);
-						Files(aP, aState, aContext, false, Width, Half);
-					}
+					if (mVoxelChrome.Button(aP, aState, "library-import-mesh", mVoxelIcons.tIcon.MeshImport, "Import 3D mesh model", "Import OBJ, GLB or glTF", aCaption: "Import mesh")) { mVoxelMeshImport.Request(aState); }
 					
 					if (State.Error.Length > 0)
 					{
 						aP.AddText(State.Error, a => a with { Color = new(255, 128, 128) });
 					}
+					
+					Files(aP, aState, aContext, Width, Height - 24 - mVoxelScrollUI.ContentHeight(aP));
 				}
 			)
 		);
 
 		var Parent = Panel.RequireOpenPanel();
 		
-		using var Footer = new mRef.tRef<tUIPanel>(
+		using var Dock = new mRef.tRef<tUIPanel>(
 			Parent with
 			{
-				Draw = new((12, Height - FooterHeight - 12), (Width, FooterHeight), null, []),
+				Draw = new(
+					(LeftWidth, 0),
+					(DockWidth, Height),
+					new("library-item-dock"),
+					[new mUICommands.tFillRect(default, (DockWidth, Height), new(30, 37, 45))]
+				),
 				Size = default,
 				IsRoot = false,
 			}
 		);
 		
-		var Folder = State.Folders[State.Directory];
-		mVoxelMetadata.Draw(Footer, "library-selection-details", DetailsText(Folder), Width, FooterHeight, Folder.Details);
-		var Finished = Footer.RequireOpenPanel();
+		DrawDock(Dock, aState, aContext, State.Folders[State.Directory].SelectedPath, DockWidth, Height);
+		var Finished = Dock.RequireOpenPanel();
 		
 		Panel.Set(
 			mUI.AddElementDraw(
@@ -361,7 +336,7 @@ internal static partial class mVoxelLibrary
 					AutomationRequests = Finished.AutomationRequests,
 					FocusOrderCurrent = Finished.FocusOrderCurrent,
 				},
-				Finished.Draw
+				Finished.Draw with { Items = Finished.Draw.Items.Add(new mUICommands.tFillRect(default, (1, Height), new(58, 72, 86))) }
 			)
 		);
 
@@ -383,154 +358,69 @@ internal static partial class mVoxelLibrary
 		);
 	}
 
-	private static void Files(
-		mRef.tRef<tUIPanel> aParent,
-		tWindowState aState,
-		mUIContext.tUIContext aContext,
-		tBool aScenes,
-		tReal32 aWidth,
-		tReal32 aHeight
-	)
+	private static void Files(mRef.tRef<tUIPanel> aPanel, tWindowState aState, mUIContext.tUIContext aContext, tReal32 aWidth, tReal32 aHeight)
 	{
-		var Parent = aParent.RequireOpenPanel();
-		var State = aState.Library;
-		var Folder = State.Folders[State.Directory];
+		var Folder = aState.Library.Folders[aState.Library.Directory];
 		
-		using var Panel = new mRef.tRef<tUIPanel>(
-			Parent with
-			{
-				Draw = new(default, (aWidth, aHeight), new(aScenes ? "library-scenes" : "library-items"), []),
-				IsRoot = false,
-				Size = default,
-			}
-		);
-
-		Panel.AddListV(
+		aPanel.AddListV(
 			a => a with { MinSpacing = 6 },
-			aP =>
+			Body =>
 			{
-				aP.AddText(aScenes ? "SCENES" : "ITEMS", a => a with { Color = new(248, 216, 105) });
-				var Query = aScenes ? Folder.SceneQuery : Folder.ItemQuery;
-
-				if (aScenes)
-				{
-					aP.AddTextInput(
-						new("library-scene-filter"),
-						ref Folder.SceneQuery,
-						"Search scenes",
-						a =>
-						a with
-						{
-							Length = aWidth,
-							FieldHeight = 26,
-						}
-					);
-				}
-				else
-				{
-					var ItemType = mVoxelItemFilter.Draw(aP, "library-item-type-", Folder.ItemType);
-					
-					if (ItemType != Folder.ItemType)
-					{
-						Folder.ItemType = ItemType;
-						Folder.ItemScroll = Folder.ItemTagScroll = 0;
-					}
-					
-					aP.AddTextInput(
-						new("library-item-filter"),
-						ref Folder.ItemQuery,
-						"Search items / tags",
-						a =>
-						a with
-						{
-							Length = aWidth,
-							FieldHeight = 26,
-						}
-					);
-				}
-
-				if (Query != (aScenes ? Folder.SceneQuery : Folder.ItemQuery))
-				{
-					if (aScenes)
-					{
-						Folder.SceneScroll = 0;
-					}
-					else
-					{
-						Folder.ItemScroll = 0;
-					}
-				}
+				Body.AddText("ITEMS", a => a with { Color = new(248, 216, 105) });
+				var Type = mVoxelItemFilter.Draw(Body, "library-item-type-", Folder.ItemType, true);
 				
-				DrawTags(aP, Folder, aScenes, aWidth);
-				var Entries = Filter(Folder, aScenes);
-				aP.AddText($"{Entries.Length} files");
+				if (Type != Folder.ItemType)
+				{
+					Folder.ItemType = Type;
+					Folder.ItemScroll = Folder.ItemTagScroll = 0;
+				}
 
-				ref var Scroll = ref (aScenes ? ref Folder.SceneScroll : ref Folder.ItemScroll);
-				ref var Maximum = ref (aScenes ? ref Folder.SceneScrollMax : ref Folder.ItemScrollMax);
+				var Query = Folder.ItemQuery;
+				Body.AddTextInput(new("library-item-filter"), ref Folder.ItemQuery, "Search items / tags", a => a with { Length = aWidth, FieldHeight = 26 });
+				if (Query != Folder.ItemQuery) { Folder.ItemScroll = Folder.ItemTagScroll = 0; }
 
+				var Entries = Filter(Folder);
+				DrawTags(Body, Folder, Entries, aWidth);
+				Body.AddText($"{Entries.Length} files");
+				
 				mVoxelScrollUI.Columns(
-					aP,
-					aScenes ? "library-scene-grid" : "library-item-grid",
+					Body,
+					"library-item-grid",
 					aWidth,
-					aHeight - mVoxelScrollUI.ContentHeight(aP),
+					aHeight - mVoxelScrollUI.ContentHeight(Body),
 					mVoxelThumbnails.cSize / aContext.Scale,
 					Entries.Length,
-					ref Scroll,
-					out Maximum,
-					(aCell, aIndex, aVisible) =>
+					ref Folder.ItemScroll,
+					out Folder.ItemScrollMax,
+					(Cell, Index, Visible) =>
 					{
-						var PathName = Entries[aIndex];
-						var HasId = mVoxelAssets.TryParse(PathName, out var Asset);
+						var PathName = Entries[Index];
+						var Name = Info(PathName).Name;
 						
-						var Image = aVisible
-						? aState.File.Dialog == mVoxelEditorFiles.tDialog.None
-						? aState.Thumbnails.GetFile(aContext.Renderer, PathName)
-						: aState.Thumbnails.PeekFile(PathName)
-						: new();
+						var Image = !Visible ? new()
+						: aState.File.Dialog == mVoxelEditorFiles.tDialog.None ? aState.Thumbnails.GetFile(aContext.Renderer, PathName)
+						: aState.Thumbnails.PeekFile(PathName);
 						
-						var IdName = Id(aScenes, PathName);
+						var Key = Id(PathName);
 						
 						if (
 							mVoxelThumbnails.DrawTile(
-								aCell,
+								Cell,
 								Image,
-								(IdName, IdName + "-preview", IdName + "-select"),
-								HasId ? Asset.Name : Path.GetFileNameWithoutExtension(PathName),
-								aScenes ? ".venv" : Path.GetExtension(PathName),
-								aCell.RequireOpenPanel().Draw.Size.X,
-								(aScenes ? Folder.SelectedScene : Folder.SelectedItem) == PathName,
+								(Key, Key + "-preview", Key + "-select"),
+								Name,
+								Path.GetExtension(PathName),
+								Cell.RequireOpenPanel().Draw.Size.X,
+								Folder.SelectedPath == PathName,
 								true
 							)
 						)
 						{
 							Folder.SelectedPath = PathName;
-							
-							if (aScenes)
-							{
-								Folder.SelectedScene = PathName;
-							}
-							else
-							{
-								Folder.SelectedItem = PathName;
-							}
 						}
 					}
 				);
 			}
-		);
-
-		var Done = Panel.RequireOpenPanel();
-		
-		aParent.Set(
-			mUI.AddElementDraw(
-				Parent with
-				{
-					State = Done.State,
-					AutomationRequests = Done.AutomationRequests,
-					FocusOrderCurrent = Done.FocusOrderCurrent,
-				},
-				Done.Draw
-			)
 		);
 	}
 
@@ -538,123 +428,35 @@ internal static partial class mVoxelLibrary
 	{
 		Ensure(aState);
 		var Folder = aState.Library.Folders[aState.Library.Directory];
-
+		
 		if ((SDL.EventType)aEvent.Type == SDL.EventType.MouseWheel)
 		{
 			SDL.RenderCoordinatesFromWindow(aContext.Renderer, aEvent.Wheel.MouseX, aEvent.Wheel.MouseY, out var X, out var Y);
-			var Amount = aEvent.Wheel.Y * (aEvent.Wheel.Direction == SDL.MouseWheelDirection.Flipped ? -1 : 1) * 48;
-			if (mVoxelMetadata.Wheel(aContext, "library-selection-details", X, Y, Amount, Folder.Details)) { return; }
+			var Sign = aEvent.Wheel.Direction == SDL.MouseWheelDirection.Flipped ? -1 : 1;
+			var Amount = (aEvent.Wheel.X - aEvent.Wheel.Y) * Sign * 64;
+			var Dock = aState.Library.Dock;
+			
+			if (Hit("library-edit-tags", X, Y)) { Dock.TagScroll = Math.Clamp(Dock.TagScroll + Amount, 0, Dock.TagScrollMax); }
+			else if (Hit("library-dock-scroll", X, Y)) { Dock.Scroll = Math.Clamp(Dock.Scroll - aEvent.Wheel.Y * Sign * 48, 0, Dock.ScrollMax); }
+			else if (Hit("library-item-tags", X, Y)) { Folder.ItemTagScroll = Math.Clamp(Folder.ItemTagScroll + Amount, 0, Folder.ItemTagScrollMax); }
+			else if (Hit("library-item-grid", X, Y)) { Folder.ItemScroll = Math.Clamp(Folder.ItemScroll + Amount, 0, Folder.ItemScrollMax); }
+			
+			return;
 		}
 
-		foreach (var Scene in new[] { true, false })
+		if ((SDL.EventType)aEvent.Type != SDL.EventType.MouseButtonUp || aEvent.Button.Button != 1 || aEvent.Button.Clicks < 2) { return; }
+		SDL.RenderCoordinatesFromWindow(aContext.Renderer, aEvent.Button.X, aEvent.Button.Y, out var MouseX, out var MouseY);
+		if (!Hit("library-item-grid", MouseX, MouseY)) { return; }
+		
+		foreach (var PathName in Filter(Folder))
 		{
-			if (
-				(SDL.EventType)aEvent.Type == SDL.EventType.MouseWheel
-				&& aContext.State.ElementRectsPrev.TryGetValue(
-					new(Scene ? "library-scene-tags" : "library-item-tags"),
-					out var Tags
-				)
-			)
-			{
-				SDL.RenderCoordinatesFromWindow(
-					aContext.Renderer,
-					aEvent.Wheel.MouseX,
-					aEvent.Wheel.MouseY,
-					out var TX,
-					out var TY
-				);
-
-				if (Tags.Contains((TX, TY)))
-				{
-					var Delta =
-					(aEvent.Wheel.X - aEvent.Wheel.Y)
-					* (aEvent.Wheel.Direction == SDL.MouseWheelDirection.Flipped ? -1 : 1)
-					* 64;
-
-					if (Scene)
-					{
-						Folder.SceneTagScroll = Math.Clamp(Folder.SceneTagScroll + Delta, 0, Folder.SceneTagScrollMax);
-					}
-					else
-					{
-						Folder.ItemTagScroll = Math.Clamp(Folder.ItemTagScroll + Delta, 0, Folder.ItemTagScrollMax);
-					}
-
-					return;
-				}
-			}
-
-			if (
-				!aContext.State.ElementRectsPrev.TryGetValue(
-					new(Scene ? "library-scene-grid" : "library-item-grid"),
-					out var Grid
-				)
-			)
-			{
-				continue;
-			}
-
-			if ((SDL.EventType)aEvent.Type == SDL.EventType.MouseWheel)
-			{
-				SDL.RenderCoordinatesFromWindow(
-					aContext.Renderer,
-					aEvent.Wheel.MouseX,
-					aEvent.Wheel.MouseY,
-					out var X,
-					out var Y
-				);
-				
-				if (!Grid.Contains((X, Y)))
-				{
-					continue;
-				}
-				
-				var Amount =
-				(aEvent.Wheel.X - aEvent.Wheel.Y)
-				* (aEvent.Wheel.Direction == SDL.MouseWheelDirection.Flipped ? -1 : 1)
-				* 64;
-
-				if (Scene)
-				{
-					Folder.SceneScroll = Math.Clamp(Folder.SceneScroll + Amount, 0, Folder.SceneScrollMax);
-				}
-				else
-				{
-					Folder.ItemScroll = Math.Clamp(Folder.ItemScroll + Amount, 0, Folder.ItemScrollMax);
-				}
-			}
-			else if (
-				(SDL.EventType)aEvent.Type == SDL.EventType.MouseButtonUp
-				&& aEvent.Button.Button == 1
-				&& aEvent.Button.Clicks >= 2
-			)
-			{
-				SDL.RenderCoordinatesFromWindow(
-					aContext.Renderer,
-					aEvent.Button.X,
-					aEvent.Button.Y,
-					out var X,
-					out var Y
-				);
-				
-				if (!Grid.Contains((X, Y)))
-				{
-					continue;
-				}
-
-				foreach (var PathName in Filter(Folder, Scene))
-				{
-					if (
-						aContext.State.ElementRectsPrev.TryGetValue(new(Id(Scene, PathName)), out var Rect)
-						&& Rect.Contains((X, Y))
-					)
-					{
-						mVoxelEditorFiles.OpenPath(aState, PathName);
-						aState.Library.Error = aState.File.Error;
-						return;
-					}
-				}
-			}
+			if (!Hit(Id(PathName), MouseX, MouseY)) { continue; }
+			mVoxelEditorFiles.OpenPath(aState, PathName);
+			aState.Library.Error = aState.File.Error;
+			return;
 		}
+
+		tBool Hit(tText aId, tReal32 aX, tReal32 aY) =>
+		aContext.State.ElementRectsPrev.TryGetValue(new(aId), out var Rect) && Rect.Contains((aX, aY));
 	}
 }

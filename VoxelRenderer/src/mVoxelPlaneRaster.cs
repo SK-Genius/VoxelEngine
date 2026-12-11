@@ -24,7 +24,7 @@ public static class mVoxelPlaneRaster
 		if (!I.IsInRange(V3(), aOriginal.GetSize() - V3(1))) { return default; }
 		return aSelected != null && !aSelected[I.X, I.Y, I.Z].IsEmpty() ? aSelected[I.X, I.Y, I.Z] : aOriginal[I.X, I.Y, I.Z];
 	}
-	public static tInt32 Pixel(tColor[,,] aOriginal, tColor[,,]? aSelected, tCamera aCamera, tV2 aCanvas, tReal64 aZoom, tV2 aView, tV2 aOutput, tV2 aOrigin, tV3 aCenter, tInt32 aAxis, tInt32 aPlane, tInt32 aX, tInt32 aY)
+	public static tInt32 Pixel(tColor[,,] aOriginal, tColor[,,]? aSelected, tCamera aCamera, tV2 aCanvas, tReal64 aZoom, tV2 aView, tV2 aOutput, tV2 aOrigin, tV3 aCenter, tInt32 aAxis, tInt32 aPlane, tInt32 aX, tInt32 aY, tInt32 aBackground = -1)
 	{
 		var X = ((aX + .5) * aView.X / aOutput.X - (aView.X - aCanvas.X * aZoom) / 2) / aZoom - .5;
 		var Y = ((aY + .5) * aView.Y / aOutput.Y - (aView.Y - aCanvas.Y * aZoom) / 2) / aZoom - .5;
@@ -32,7 +32,7 @@ public static class mVoxelPlaneRaster
 		var U = RowAxis(aCamera.M.X);
 		var V = RowAxis(aCamera.M.Y);
 		var EdgeSize = aOriginal.GetLength(0);
-		if (C(P, U) < -EdgeSize / 2 || C(P, U) >= EdgeSize - EdgeSize / 2 || C(P, V) < -EdgeSize / 2 || C(P, V) >= EdgeSize - EdgeSize / 2) { return -1; }
+		if (C(P, U) < -EdgeSize / 2 || C(P, U) >= EdgeSize - EdgeSize / 2 || C(P, V) < -EdgeSize / 2 || C(P, V) >= EdgeSize - EdgeSize / 2) { return aBackground; }
 		var Color = Sample(aOriginal, aSelected, P);
 		
 		if (Color.IsEmpty() && Ghost(aOrigin.X + aX, aOrigin.Y + aOutput.Y - 1 - aY))
@@ -50,7 +50,7 @@ public static class mVoxelPlaneRaster
 			}
 		}
 		
-		if (Color.IsEmpty()) { return -1; }
+		if (Color.IsEmpty()) { return aBackground; }
 		var Value = Color.Value & 127;
 		var Colors = CustomColors(aOriginal);
 		Value = Value == 126 ? Colors.First.Value : Value == 127 ? Colors.Second.Value : Value;

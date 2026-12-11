@@ -62,6 +62,26 @@ internal static class SmoothingModeChecks
 		
 		foreach (var Mode in Enum.GetValues<tSmoothingMode>().Where(a => a != tSmoothingMode.Off))
 		{
+			var Materials = new tColor[5, 5, 5];
+			
+			for (var X = 0; X < 5; X++)
+			for (var Y = 0; Y < 5; Y++)
+			for (var Z = 0; Z < 5; Z++)
+			{
+				if ((X + 2 * Y + 3 * Z) % 4 != 0) { Materials[X, Y, Z] = RGB((tNat8)X, (tNat8)Y, (tNat8)Z).WithTransparency((X + Y) % 3 == 0); }
+			}
+			
+			var MaterialHigh = Materials.ScaleSmooth(Mode);
+			
+			for (var X = 0; X < MaterialHigh.GetLength(0); X++)
+			for (var Y = 0; Y < MaterialHigh.GetLength(1); Y++)
+			for (var Z = 0; Z < MaterialHigh.GetLength(2); Z++)
+			{
+				if (MaterialHigh[X, Y, Z].IsEmpty()) { continue; }
+				var Donor = mVoxelSmoothing.SourcePosition(Materials, V3(X, Y, Z), Mode);
+				Check(Donor.IsInRange(V3(), V3(4)) && Materials[Donor.X, Donor.Y, Donor.Z] == MaterialHigh[X, Y, Z], "A smoothed subvoxel references a different original material or an empty source cell.");
+			}
+
 			var Scale = SmoothingScale(Mode);
 			var Shift = Mode == tSmoothingMode.Stay3 ? 1 : SmoothingExpands(Mode) ? Scale - 1 : 0;
 			
@@ -110,7 +130,7 @@ internal static class SmoothingModeChecks
 			CustomColors(Cube).SmoothMode = Mode;
 			var Bytes = mVoxelSprite.Encode(Cube);
 			var Loaded = mVoxelSprite.Decode(Bytes);
-			Check(CustomColors(Loaded).Same(CustomColors(Cube)) && Loaded.Cast<tColor>().SequenceEqual(Cube.Cast<tColor>()), "VXX lost smoothing mode or voxels.");
+			Check(CustomColors(Loaded).Same(CustomColors(Cube)) && Loaded.Cast<tColor>().SequenceEqual(Cube.Cast<tColor>()), "VAN lost smoothing mode or voxels.");
 			var Tree = mVoxelOctree.tTree.Capture(Cube);
 			Check(CustomColors(Tree.ToArray()).SmoothMode == Mode, "History snapshot lost smoothing mode.");
 			Check(CustomColors(CloneVoxels(Cube)).SmoothMode == Mode, "Clone lost smoothing mode.");

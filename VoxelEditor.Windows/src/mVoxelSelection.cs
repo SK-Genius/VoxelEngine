@@ -11,7 +11,7 @@ using static mVoxelRenderer;
 
 internal static partial class mVoxelSelection
 {
-	internal enum tTool { None, Select, Deselect, Move, Scale, Shear }
+	internal enum tTool { None, Select, Deselect, Move, Scale, Shear, Transform }
 	internal sealed class tState
 	{
 		internal tDocument? Model;
@@ -22,15 +22,16 @@ internal static partial class mVoxelSelection
 		internal tBool Intersection;
 		internal tCombine Combine;
 		internal tText Radius = "1";
-		internal readonly tText[] Move = ["0", "0", "0"];
-		internal readonly tText[] Scale = ["1", "1", "1"];
-		internal readonly tText[] Shear = ["0", "0", "0", "0", "0", "0"];
 		internal readonly Dictionary<tPlane, HashSet<tV3>> Masks = new();
 		internal tStroke? Stroke;
+		internal tTransform? Transform;
+		internal Vector2 MouseLocal;
+		internal tBool MouseInside;
 		internal tText Error = "";
 	}
 	internal sealed class tStroke
 	{
+		internal tTool Operation;
 		internal tPlane Plane;
 		internal tV3 Start;
 		internal tV3 Current;
@@ -42,7 +43,7 @@ internal static partial class mVoxelSelection
 	}
 
 	internal static tBool HasSelection(tWindowState aState) => aState.Scene == null && aState.Selection.Model?.SelectedCount > 0;
-	internal static tBool IsSelecting(tWindowState aState) => aState.Selection.Tool != tTool.None && mVoxelEditorCommands.IsVoxelItem(aState);
+	internal static tBool IsSelecting(tWindowState aState) => aState.Procedural.Draft == null && aState.Selection.Tool != tTool.None && mVoxelEditorCommands.IsVoxelItem(aState);
 	internal static tDocument Model(tWindowState aState)
 	{
 		if (aState.Selection.Model is not { } Model || !ReferenceEquals(Model.Original, aState.Editor.TargetBlock)) { aState.Selection.Model = new(aState.Editor.TargetBlock); }
@@ -99,11 +100,18 @@ internal static partial class mVoxelSelection
 		mVoxelEditorFiles.CancelInteraction(aState);
 		aState.Selection.Tool = aTool;
 		aState.MouseTools.Mode = mVoxelMouseTools.tMode.Edit;
-		if (aTool != tTool.None) { aState.QuadView.Layers.Enabled = false; }
 		if (aTool != tTool.None && !aState.Settings.QuadView) { mVoxelQuadView.Toggle(aState); }
-		if (aTool != tTool.None && aState.QuadView.Initialized) { mVoxelQuadView.Activate(aState, 0); }
+		if (aTool != tTool.None && aState.QuadView.Initialized) { mVoxelQuadView.Activate(aState, aTool == tTool.Transform && aState.QuadView.Active < 3 ? aState.QuadView.Active : 0); }
 		aState.Editor.MousePos = V2(-1);
 		aState.Mouse = null;
+	}
+
+	internal static void ApplyPendingMasks(tWindowState aState)
+	{
+		var State = aState.Selection;
+		if (State.Masks.Count == 0) { return; }
+		ApplyMask(aState, CombinedMask(State));
+		State.Masks.Clear();
 	}
 
 	internal static void ApplyMask(tWindowState aState, IEnumerable<tV3> aPositions)
@@ -129,12 +137,13 @@ internal static partial class mVoxelSelection
 	internal static tBool Begin(tWindowState aState)
 	{
 		if (!IsSelecting(aState) || !mVoxelQuadView.Fixed(aState)) { return false; }
+		if (aState.Selection.Tool == tTool.Transform) { return BeginTransform(aState); }
 		var Axis = aState.QuadView.Active;
 		var State = aState.Selection;
 		if (State.Tool is tTool.Move or tTool.Scale or tTool.Shear && !HasSelection(aState)) { return false; }
 		if (!Point(aState, out var Start)) { return false; }
 		State.Error = "";
-		State.Stroke = new() { Plane = (tPlane)Axis, Start = Start, Current = Start, ScreenStart = aState.Editor.MousePos, ScreenCurrent = aState.Editor.MousePos };
+		State.Stroke = new() { Operation = State.Tool, Plane = (tPlane)Axis, Start = Start, Current = Start, ScreenStart = aState.Editor.MousePos, ScreenCurrent = aState.Editor.MousePos };
 		Motion(aState);
 		return true;
 	}
@@ -145,13 +154,14 @@ internal static partial class mVoxelSelection
 	}
 	internal static void Motion(tWindowState aState)
 	{
+		if (aState.Selection.Transform != null) { TransformMotion(aState); return; }
 		var State = aState.Selection;
 		if (State.Stroke is not { } Stroke || aState.Editor.MousePos.X < 0 || !Point(aState, out var Current)) { return; }
 		var Previous = Stroke.Current;
 		Stroke.Current = Current;
 		Stroke.ScreenCurrent = aState.Editor.MousePos;
 		
-		if (State.Tool is tTool.Select or tTool.Deselect)
+		if (Stroke.Operation is tTool.Select or tTool.Deselect)
 		{
 			if (!Number(State.Radius, out var Radius) || Radius <= 0) { State.Error = "Brush radius must be positive."; return; }
 			var Region = new tRegion(Stroke.Plane, State.Shape, Coordinates(State.Shape == tShape.Brush ? Previous : Stroke.Start, Stroke.Plane), Coordinates(Current, Stroke.Plane), Radius, State.FrontOnly ? tDepth.Front : tDepth.Column, aState.QuadView.Panes[aState.QuadView.Active].Reverse);
@@ -185,11 +195,12 @@ internal static partial class mVoxelSelection
 	}
 	internal static void End(tWindowState aState, tBool aApply)
 	{
+		if (aState.Selection.Transform != null) { EndTransform(aState, aApply); return; }
 		var State = aState.Selection;
 		if (State.Stroke is not { } Stroke) { return; }
 		State.Stroke = null;
 		if (!aApply || State.Error.Length > 0) { return; }
-		if (State.Tool is not (tTool.Select or tTool.Deselect)) { Execute(aState, M => M.Transform(Stroke.Linear, Stroke.Translation)); return; }
+		if (Stroke.Operation is not (tTool.Select or tTool.Deselect)) { Execute(aState, M => M.Transform(Stroke.Linear, Stroke.Translation)); return; }
 		
 		if (State.MultiPlane)
 		{

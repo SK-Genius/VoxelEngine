@@ -25,7 +25,7 @@ internal static class AxisGridChecks
 			for (var Y = 0; Y < 32; Y++)
 			for (var Z = 0; Z < 32; Z++) { Source[X, Y, Z] = RGB((tNat8)(1 + X / 8), (tNat8)(1 + Y / 8), (tNat8)(1 + Z / 8)); }
 			
-			var Item = Path.Combine(Folder, "grid_Wuerfel.vxx");
+			var Item = Path.Combine(Folder, "grid_Wuerfel.van");
 			mVoxelSprite.Save(Item, Source);
 			
 			foreach (var Native in new[] { false, true })

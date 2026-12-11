@@ -247,6 +247,14 @@ public static partial class mVoxelRenderer
 		public tInt16[,] DeepPattern;
 	}
 
+	public readonly record struct tLightColors(tV3 Ambient, tV3 Directional)
+	{
+		public static readonly tLightColors Default = new(V3(50), V3(255));
+		public const tInt32 cIrradianceScale = 255 * 256;
+
+		public tV3 ScaledIrradiance(tInt32 aDirect) => this.Ambient * 255 + this.Directional * aDirect;
+	}
+
 	public struct tRenderEnv
 	{
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -279,6 +287,9 @@ public static partial class mVoxelRenderer
 		);
 
 		public tV3 LightDirection;
+		public tLightColors LightColors = tLightColors.Default;
+		public readonly tBool HasDirectionalLight => this.LightDirection != V3() && this.LightColors.Directional != V3();
+		public tBool SmoothingEnabled = true;
 
 		public Dictionary<(tM3x3, tBlock), tSprite> SpriteBuffer = new();
 		public Dictionary<(tM3x3 Matrix, tBlock Block, tV2 Min, tV2 Size), tSprite> SpriteClips = new();
@@ -328,7 +339,6 @@ public static partial class mVoxelRenderer
 
 		// Resolved RGB uses bit 24 as a presence marker; palette indices stay intact.
 		public tInt32[,] Rgb;
-		public tInt64[,]? ColorMix;
 		public tBool IsTransparent;
 		public tSpriteLayer? Transparent;
 	}

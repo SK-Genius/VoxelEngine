@@ -30,23 +30,6 @@ public static partial class mVoxelSprite
 		ValidateSize(aSize);
 		return new tColor[aSize.X, aSize.Y, aSize.Z];
 	}
-	public static tColor[,,] Load(tText aPath)
-	{
-		if (!IsVxx(aPath)) { throw new InvalidDataException("Voxel files use .vxx exclusively."); }
-		return Decode(File.ReadAllBytes(aPath));
-	}
-	public static void Save(tText aPath, tColor[,,] aVoxels)
-	{
-		if (!IsVxx(aPath)) { throw new InvalidDataException("Voxel files use .vxx exclusively."); }
-		SaveAtomic(aPath, Encode(aVoxels));
-	}
-	private static void SaveAtomic(tText aPath, tNat8[] aBytes)
-	{
-		var PathName = Path.GetFullPath(aPath);
-		Directory.CreateDirectory(Path.GetDirectoryName(PathName)!);
-		var Temporary = PathName + "." + Guid.NewGuid().ToString("N") + ".tmp";
-		
-		try { File.WriteAllBytes(Temporary, aBytes); File.Move(Temporary, PathName, overwrite: true); }
-		finally { if (File.Exists(Temporary)) { File.Delete(Temporary); } }
-	}
+	public static tColor[,,] Load(tText aPath) => mVoxelAnimation.Load(aPath).Frames[0].Voxels;
+	public static void Save(tText aPath, tColor[,,] aVoxels) => mVoxelAnimation.Save(aPath, mVoxelAnimation.Create(aVoxels));
 }

@@ -21,20 +21,6 @@ public static class mSpriteSmoothing
 
 	public static tV3 PixelRgb(tSprite aSprite, tInt32 aX, tInt32 aY, tCustomColors? aColors = null)
 	{
-		if (aSprite.ColorMix is { } Mix && Mix[aX, aY] != 0)
-		{
-			var Value = Mix[aX, aY];
-			var Count = (tInt32)((Value >> 44) & 15);
-			var First = ToRGB(aColors?.First ?? RGB(4, 4, 4));
-			var Second = ToRGB(aColors?.Second ?? RGB(0, 0, 0));
-
-			return (
-				V3((tInt32)(Value & 4095), (tInt32)((Value >> 12) & 4095), (tInt32)((Value >> 24) & 4095))
-				+ First * (tInt32)((Value >> 36) & 15)
-				+ Second * (tInt32)((Value >> 40) & 15)
-			) / Count;
-		}
-
 		if (aSprite.Rgb is { Length: > 0 } && aSprite.Rgb[aX, aY] != 0)
 		{
 			return Decode(aSprite.Rgb[aX, aY]);
@@ -48,11 +34,6 @@ public static class mSpriteSmoothing
 		var Result = CreateSprite(aSize);
 		Result.IsTransparent = aSprite.IsTransparent;
 		
-		if (aSprite.ColorMix != null)
-		{
-			Result.ColorMix = new tInt64[aSize.X, aSize.Y];
-		}
-
 		for (var X = 0; X < aSize.X; X++)
 		{
 			for (var Y = 0; Y < aSize.Y; Y++)
@@ -65,10 +46,6 @@ public static class mSpriteSmoothing
 				Result.PosBits[X, Y] = aSprite.PosBits[U, V];
 				Result.Rgb[X, Y] = aSprite.Rgb[U, V];
 				
-				if (Result.ColorMix != null)
-				{
-					Result.ColorMix[X, Y] = aSprite.ColorMix![U, V];
-				}
 			}
 		}
 
@@ -132,7 +109,7 @@ public static class mSpriteSmoothing
 		return Result;
 	}
 
-	// Reduce each material layer independently. Empty samples never enter averages.
+	// Average depth and normals within each material layer. Choose one covered color.
 	public static tSprite Reduce(
 		tSprite aHigh,
 		tCamera aCamera,
@@ -147,18 +124,18 @@ public static class mSpriteSmoothing
 		if (aScale is not (2 or 3)) { throw new ArgumentOutOfRangeException(nameof(aScale)); }
 		var Result = CreateSprite(aSize)._Clear();
 		Result.IsTransparent = aHigh.IsTransparent;
-		Result.ColorMix = new tInt64[aSize.X, aSize.Y];
+		var Mode = aSource == null ? tSmoothingMode.Off : CustomColors(aSource).SmoothMode;
+		var Cells = aSourceSize + V3(SmoothingExpands(Mode) ? 2 : 0);
+		var HighVoxelSize = aScale == 2 ? (Cells - V3(1)) * 2 + V3(1) : Cells * 3;
+		
+		static tInt32 Correct(tInt32 aValue, tInt32 aBits) =>
+		(aValue & 3) == aBits ? aValue : ((aValue + 1) & 3) == aBits ? aValue + 1 : ((aValue - 1) & 3) == aBits ? aValue - 1 : aValue + 2;
 
 		for (var X = 0; X < aSize.X; X += 1)
 		{
 			for (var Y = 0; Y < aSize.Y; Y += 1)
 			{
 				var Count = 0;
-				tInt64 R = 0;
-				tInt64 G = 0;
-				tInt64 B = 0;
-				tInt64 First = 0;
-				tInt64 Second = 0;
 				tInt64 Depth = 0;
 				var Normal = V3();
 				var Representative = default(tColor);
@@ -180,22 +157,6 @@ public static class mSpriteSmoothing
 						Depth += aHigh.Deep[U, V];
 						Normal += GetNormal3D(aHigh.Normal[U, V], aCamera);
 						Representative = Color;
-
-						if ((Color.Value & 127) == cCustomColor1)
-						{
-							First += 1;
-						}
-						else if ((Color.Value & 127) == cCustomColor2)
-						{
-							Second += 1;
-						}
-						else
-						{
-							var C = ToRGB(Color);
-							R += C.X;
-							G += C.Y;
-							B += C.Z;
-						}
 					}
 				}
 
@@ -203,11 +164,6 @@ public static class mSpriteSmoothing
 				{
 					continue;
 				}
-				
-				Result.Color[X, Y] = Representative;
-				
-				Result.ColorMix[X, Y] =
-				R | (G << 12) | (B << 24) | (First << 36) | (Second << 40) | ((tInt64)Count << 44);
 				
 				Result.Deep[X, Y] = (tInt16)
 				Math.Clamp(
@@ -225,52 +181,47 @@ public static class mSpriteSmoothing
 				? default
 				: ((tInt8)Math.Round(Normal.X * 127 / Length), (tInt8)Math.Round(-Normal.Y * 127 / Length));
 				
-				// Position bits encode an original voxel, never an averaged bit field.
+				// Choose only among the original material donors of covered subpixels.
+				// Equal distances retain the fixed raster order (Y, then X).
 				var Pixel = V2((X * aCamera.Step + aClip.X) - aFull.X / 2, (Y * aCamera.Step + aClip.Y) - aFull.Y / 2);
 				var P = V3(Pixel, Result.Deep[X, Y] - aCamera.DepthOffset) * aCamera.InvM / aCamera.Det;
-				P = mV3.Max(-aSourceSize / 2, mV3.Min(aSourceSize - V3(1) - aSourceSize / 2, P));
 
 				if (aSource != null)
 				{
 					var Closest = P;
 					var Distance = tInt32.MaxValue;
 
-					for (var DX = -1; DX <= 1; DX++)
+					for (var DY = 0; DY < aScale; DY++)
 					{
-						for (var DY = -1; DY <= 1; DY++)
+						for (var DX = 0; DX < aScale; DX++)
 						{
-							for (var DZ = -1; DZ <= 1; DZ++)
+							var U = X * aScale + DX;
+							var V = Y * aScale + DY;
+							var Color = aHigh.Color[U, V];
+							if (Color.IsEmpty()) { continue; }
+							var HighPixel = V2(U, V) * aCamera.Step + aClip * aScale - aFull * aScale / 2;
+							var HighPosition = V3(HighPixel, aHigh.Deep[U, V] - aCamera.DepthOffset) * aCamera.InvM / aCamera.Det;
+							var Bits = aHigh.PosBits[U, V];
+							HighPosition = V3(Correct(HighPosition.X, (Bits >> 4) & 3), Correct(HighPosition.Y, (Bits >> 2) & 3), Correct(HighPosition.Z, Bits & 3));
+							var Index = HighPosition + HighVoxelSize / 2;
+							var Candidate = mVoxelSmoothing.SourcePosition(aSource, Index, Mode) - aSourceSize / 2;
+							var Delta = Candidate - P;
+							var D = (Delta * Delta).Sum();
+							
+							if (D < Distance)
 							{
-								var Candidate = P + V3(DX, DY, DZ);
-								var Index = Candidate + aSourceSize / 2;
-								
-								if (
-									Index.X < 0
-									|| Index.Y < 0
-									|| Index.Z < 0
-									|| Index.X >= aSourceSize.X
-									|| Index.Y >= aSourceSize.Y
-									|| Index.Z >= aSourceSize.Z
-									|| aSource[Index.X, Index.Y, Index.Z].IsEmpty()
-								)
-								{
-									continue;
-								}
-								
-								var D = DX * DX + DY * DY + DZ * DZ;
-								
-								if (D < Distance)
-								{
-									Closest = Candidate;
-									Distance = D;
-								}
+								Closest = Candidate;
+								Distance = D;
+								Representative = Color;
 							}
 						}
 					}
 
 					P = Closest;
 				}
+				else { P = mV3.Max(-aSourceSize / 2, mV3.Min(aSourceSize - V3(1) - aSourceSize / 2, P)); }
 
+				Result.Color[X, Y] = Representative;
 				Result.PosBits[X, Y] = (tNat8)(((P.X & 3) << 4) | ((P.Y & 3) << 2) | (P.Z & 3));
 			}
 		}

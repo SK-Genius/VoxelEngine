@@ -13,6 +13,15 @@ using static mVoxelRenderer;
 
 internal static partial class mVoxelSceneEditor
 {
+	internal static void SetLighting(tWindowState aState, mVoxelEnvironment.tSceneLighting aLighting)
+	{
+		var Data = aState.Scene!.Data;
+		if (Data.Lighting == aLighting) { return; }
+		var Own = mVoxelHistory.Begin(aState);
+		Data.Lighting = aLighting;
+		if (Own) { mVoxelHistory.Commit(aState); }
+	}
+
 	internal static readonly tLinked LightMarker = new()
 	{
 		Asset = new("point-light", "Light source", [], "", 1),
@@ -24,11 +33,15 @@ internal static partial class mVoxelSceneEditor
 		},
 	};
 
-	internal static tLinked? FullAsset(tSceneState aScene, mVoxelEnvironment.tInstance aInstance) =>
-	aInstance.Light != null
-	? LightMarker
-	: aScene.ExpandedLinks.GetValueOrDefault(aInstance)
-	?? aScene.Linked.GetValueOrDefault(aScene.Data.Assets[aInstance.AssetIndex]);
+	internal static tLinked? FullAsset(tSceneState aScene, mVoxelEnvironment.tInstance aInstance)
+	{
+		if (aInstance.Light != null) { return LightMarker; }
+		var Linked = aScene.ExpandedLinks.GetValueOrDefault(aInstance) ?? aScene.Linked.GetValueOrDefault(aScene.Data.Assets[aInstance.AssetIndex]);
+		if (Linked?.Animation is not { Mode: mVoxelAnimation.tMode.Collection } Clip) { return Linked; }
+		var Frame = Clip.FrameAt(0, aInstance.Frame);
+		if (!Linked.FrameVariants.TryGetValue(Frame, out var Variant)) { Variant = new() { Asset = Linked.Asset, Modified = Linked.Modified, Voxels = Clip.Frames[Frame].Voxels }; Linked.FrameVariants.Add(Frame, Variant); }
+		return Variant;
+	}
 
 	internal static void AddLight(tWindowState aState)
 	{
@@ -137,7 +150,7 @@ internal static partial class mVoxelSceneEditor
 		
 		aP.AddText($"Influence radius: {Light.Brightness:0.###} m / {Light.Brightness * Scene.Metrics.Meter:0.##} voxels");
 
-		if (aP.AddButton(new("scene-light-apply"), "Apply light (Enter)"))
+		if (mVoxelChrome.Button(aP, aState, "scene-light-apply", mVoxelIcons.tIcon.Check, "Apply light", "Apply light brightness | Enter"))
 		{
 			ApplyLight(aState);
 		}
@@ -408,10 +421,11 @@ internal static partial class mVoxelSceneEditor
 		}
 
 		Scene.ViewEnvironment = aState.Editor.RenderEnv;
-		var Instances = RenderInstances(Scene);
+		var Enabled = aState.Settings.Scene.PointLights;
+		var Instances = Enabled ? RenderInstances(Scene) : [];
 		var ShowMap = aState.Editor.DebugRenderMode == tDebugRenderMode.Lightmap;
 
-		if (!ShowMap && Instances.All(I => I.Light == null))
+		if (!Enabled || !ShowMap && Instances.All(I => I.Light == null))
 		{
 			Scene.LightCache = null;
 			Scene.Lighting = null;
@@ -442,6 +456,7 @@ internal static partial class mVoxelSceneEditor
 			Hash.Add(I.Position[1]);
 			Hash.Add(I.Position[2]);
 			Hash.Add(I.Rotation);
+			Hash.Add(I.Frame);
 			Hash.Add(I.Tilt);
 			Hash.Add(I.Yaw);
 			Hash.Add(I.MirrorX);
@@ -505,10 +520,11 @@ internal static partial class mVoxelSceneEditor
 				: ShadowDistance(Shadow, Env.LightDirection, Local) < -1 ? 9
 				: 0;
 				
-				var H = 50 + Sun * (9 - Coverage) / 9;
+				var Irradiance = Env.LightColors.ScaledIrradiance(Sun * (9 - Coverage) / 9);
 				
 				var Value =
-				new Vector3(H / 256f) + Lighting.Irradiance(Env.Camera, Canvas, Local + Scene.Center, Normal);
+				mPointLighting.Vector(Irradiance) / tLightColors.cIrradianceScale
+				+ Lighting.Irradiance(Env.Camera, Canvas, Local + Scene.Center, Normal);
 				
 				Lighting.Map[Y * Size.X + X] = Value;
 				aState.Pixels[Y * Size.X + X] = unchecked((tInt32)mPointLighting.Color(V3(255), Value));

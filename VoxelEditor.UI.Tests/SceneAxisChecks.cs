@@ -34,7 +34,7 @@ internal static class SceneAxisChecks {
 				for (var X = 1; X < 10; X++) for (var Y = 2; Y < 8; Y++) for (var Z = 1; Z < 6; Z++) { if (X < 4 || Y < 4 || Z < 3) { Source[X, Y, Z] = RGB((tNat8)(X % 5), (tNat8)(Y % 5), (tNat8)(Z % 5)); } }
 				Source[9, 7, 5] = new() { Value = 126 };
 				CustomColors(Source).First = RGB(4, 1, 2);
-				mVoxelSprite.Save(Path.Combine(Folder, "leaf_Part.vxx"), Source);
+				mVoxelSprite.Save(Path.Combine(Folder, "leaf_Part.van"), Source);
 				mVoxelEnvironment.Save(Path.Combine(Folder, "pair_Assembly.vgrp"), new() { Assets = ["leaf"], Instances = [new(), new() { Position = [16, 0, 0], Rotation = 1 }] });
 				Group = Path.Combine(Folder, "root_Group.vgrp");
 				mVoxelEnvironment.Save(Group, new() { Assets = ["leaf", "pair"], Instances = [new() { Position = [-20, 0, 0], CustomColor1 = 92 }, new() { AssetIndex = 1, Position = [20, 0, 8] }] });

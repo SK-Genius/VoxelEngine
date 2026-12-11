@@ -32,7 +32,7 @@ internal static class VoxelSelectionChecks
 			foreach (var Native in new[] { false, true })
 			{
 				Console.WriteLine("Voxel selection: " + (Native ? "GPU" : "Software"));
-				var Item = Path.Combine(Folder, "select_Item.vxx");
+				var Item = Path.Combine(Folder, "select_Item.van");
 				mVoxelSprite.Save(Item, Source);
 				using var State = new tWindowState { ActiveDocument = -1, Editor = mVoxelEditor.Create(V2(720, 640), 1), UIRenderer = aContext.Renderer };
 				State.File.AssetsDirectory = State.Settings.Folder = Folder;
@@ -183,9 +183,12 @@ internal static class VoxelSelectionChecks
 				Draw();
 				Stroke(0, V3(-1, -1, 0), V3(1, 1, 0));
 				Check(!mVoxelSelection.HasSelection(State) && State.Selection.Masks.Count == 1, "A multi-plane draft modified the voxel grids before Apply.");
+				Key(SDL.Keycode.Escape);
+				Check(State.Selection.Masks.Count == 0 && !mVoxelSelection.HasSelection(State) && State.History.Index == History, "Escape did not discard only the pending plane masks.");
+				Stroke(0, V3(-1, -1, 0), V3(1, 1, 0));
 				Stroke(1, V3(0, 0, -2), V3(0, 0, 2));
-				Invoke("selection-mask-apply");
-				Check(mVoxelSelection.Model(State).SelectedCount == 15 && State.History.Index == History, "The intersection of XY/XZ masks was not applied as a pure selection.");
+				Key(SDL.Keycode.Return);
+				Check(State.Selection.Masks.Count == 0 && mVoxelSelection.Model(State).SelectedCount == 15 && State.History.Index == History, "Enter did not apply the intersection of XY/XZ masks as a pure selection.");
 				State.Selection.MultiPlane = false;
 				mVoxelSelection.Tool(State, mVoxelSelection.tTool.Deselect);
 				Draw();
@@ -213,22 +216,24 @@ internal static class VoxelSelectionChecks
 				mVoxelSelection.Execute(State, M => M.Translate(V3(8, 0, 0)));
 				Draw();
 				Check(State.Editor.TargetBlock.GetLength(0) > 9 && mVoxelSelection.Model(State).SelectedCount == 10, "Moving beyond the raster failed to grow it without losing voxels.");
-				Invoke("selection-rotate-X-plus");
+				mVoxelSelection.Execute(State, M => M.Rotate90(tAxis.X));
+				Draw();
 				Check(mVoxelSelection.Model(State).SelectedCount == 10, "The rotate operator did not preserve selected voxel count.");
 				var BeforeMirror = mVoxelSelection.Model(State).Occupied(true).ToHashSet();
-				Invoke("selection-mirror-Y");
-				Invoke("selection-mirror-Y");
-				Check(BeforeMirror.SetEquals(mVoxelSelection.Model(State).Occupied(true)), "The mirror buttons changed the selection after two applications.");
-				State.Selection.Scale[0] = "2";
-				State.Selection.Scale[1] = State.Selection.Scale[2] = "1";
-				Invoke("selection-apply-scale");
-				Check(mVoxelSelection.Model(State).SelectedCount == 20, "The scale button did not rasterize the selected volume.");
-				State.Selection.Shear[0] = "1";
-				Invoke("selection-apply-shear");
-				Check(mVoxelSelection.Model(State).SelectedCount == 20, "The shear button lost selected voxel rows.");
+				mVoxelSelection.Execute(State, M => M.Mirror(tAxis.Y));
+				Draw();
+				mVoxelSelection.Execute(State, M => M.Mirror(tAxis.Y));
+				Draw();
+				Check(BeforeMirror.SetEquals(mVoxelSelection.Model(State).Occupied(true)), "Mirroring changed the selection after two applications.");
+				mVoxelSelection.Execute(State, M => M.Scale(new(2, 1, 1)));
+				Draw();
+				Check(mVoxelSelection.Model(State).SelectedCount == 20, "Scaling did not rasterize the selected volume.");
+				mVoxelSelection.Execute(State, M => M.Shear(1, 0, 0, 0, 0, 0));
+				Draw();
+				Check(mVoxelSelection.Model(State).SelectedCount == 20, "Shearing lost selected voxel rows.");
 				var InvalidHistory = State.History.Index;
-				State.Selection.Scale[0] = "0";
-				Invoke("selection-apply-scale");
+				mVoxelSelection.Execute(State, M => M.Scale(new(0, 1, 1)));
+				Draw();
 				Check(State.Selection.Error.Length > 0 && State.History.Index == InvalidHistory && mVoxelSelection.Model(State).SelectedCount == 20, "An invalid operator changed voxel data or history.");
 				
 				using (var Shot = new Bitmap(8, 8))

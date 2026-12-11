@@ -17,14 +17,22 @@ internal static class mVoxelWorkspace
 	internal sealed class tSettings
 	{
 		internal tBool UseGpu = true;
+		internal readonly mVoxelTools.tTools Tools = new();
+		internal readonly mVoxelMouseBindings.tProfiles MouseBindings = new();
 		internal tBool DepthOutlines { get => Voxel.DepthOutlines; set => Voxel.DepthOutlines = value; }
 		internal tBool QuadView;
+		internal mVoxelRenderer.tLightColors LightColors = mVoxelRenderer.tLightColors.Default;
+		internal readonly mVoxelLightingUI.tPicker LightPicker = new();
+		internal readonly mVoxelLightingUI.tPicker ViewPicker = new();
+		internal mV3.tV3 BackgroundColor = mV3.V3(255);
+		internal mV3.tV3 GridColor = mV3.V3(38, 54, 70);
 		internal tText Folder = "";
 		internal tText FolderText = "";
 		internal tText EdgeText = "32";
 		internal tText Error = "";
 		internal tInt32 Edge = 32;
-		internal readonly mVoxelDisplaySettings.tProfile Voxel = new() { DepthOutlines = true };
+		internal readonly mVoxelDisplaySettings.tProfile Voxel = new() { DepthOutlines = true, Smoothing = false };
+		internal readonly mVoxelDisplaySettings.tProfile VoxelSpace = new();
 		internal readonly mVoxelDisplaySettings.tProfile Scene = new();
 		internal readonly mVoxelDisplaySettings.tProfile Thumbnails = new() { ShadowMode = mVoxelRenderer.tShadowMode.Off };
 		internal readonly mVoxelDisplaySettings.tProfile Preview = new() { ShadowMode = mVoxelRenderer.tShadowMode.Off };
@@ -32,6 +40,7 @@ internal static class mVoxelWorkspace
 		internal mVoxelDisplaySettings.tProfile Profile(mVoxelDisplaySettings.tKind aKind) => aKind switch
 		{
 			mVoxelDisplaySettings.tKind.Voxel => Voxel,
+			mVoxelDisplaySettings.tKind.VoxelSpace => VoxelSpace,
 			mVoxelDisplaySettings.tKind.Scene => Scene,
 			mVoxelDisplaySettings.tKind.Thumbnails => Thumbnails,
 			_ => Preview,
@@ -80,13 +89,12 @@ internal static class mVoxelWorkspace
 		}
 	}
 
-	private static void EachDocument(tWindowState aState, Action<tWindowState> aApply)
+	private static void EachDocument(tWindowState aState, mVoxelDisplaySettings.tKind aKind, Action<tWindowState> aApply)
 	{
-		var Kind = aState.Settings.DisplayContext;
-		if (Kind is not (mVoxelDisplaySettings.tKind.Voxel or mVoxelDisplaySettings.tKind.Scene)) { return; }
+		if (aKind is not (mVoxelDisplaySettings.tKind.Voxel or mVoxelDisplaySettings.tKind.Scene)) { return; }
 		mVoxelDocuments.Capture(aState);
 		
-		if (mVoxelDisplaySettings.Document(aState) == Kind)
+		if (mVoxelDisplaySettings.Document(aState) == aKind)
 		{
 			mVoxelZoomUI.EndSmooth(aState);
 			aApply(aState);
@@ -104,7 +112,7 @@ internal static class mVoxelWorkspace
 			{
 				if (I == aState.ActiveDocument) { continue; }
 				var Document = aState.Documents[I];
-				if ((Document.Scene == null ? mVoxelDisplaySettings.tKind.Voxel : mVoxelDisplaySettings.tKind.Scene) != Kind) { continue; }
+				if ((Document.Scene == null ? mVoxelDisplaySettings.tKind.Voxel : mVoxelDisplaySettings.tKind.Scene) != aKind) { continue; }
 				aState.Editor = Document.Editor;
 				aState.Scene = Document.Scene;
 				aState.VoxelViewScale = Document.VoxelViewScale;
@@ -117,19 +125,23 @@ internal static class mVoxelWorkspace
 		finally { aState.Editor = Editor;aState.Scene = Scene;aState.VoxelViewScale = Scale;aState.QuadView = Quad; }
 	}
 
-	internal static void SetZoomMode(tWindowState aState, mVoxelZoom.tZoomMode aMode)
+	internal static void SetZoomMode(tWindowState aState, mVoxelZoom.tZoomMode aMode, mVoxelDisplaySettings.tKind? aKind = null)
 	{
-		aState.Settings.Profile(aState.Settings.DisplayContext).ZoomMode = aMode;
-		EachDocument(aState, State => { if (State.Editor.ZoomMode != aMode) { mVoxelZoomUI.Toggle(State); } mVoxelQuadView.SetZoomMode(State, aMode); });
+		var Kind = aKind ?? aState.Settings.DisplayContext;
+		aState.Settings.Profile(Kind).ZoomMode = aMode;
+		if (Kind == mVoxelDisplaySettings.tKind.VoxelSpace && aState.HeldScaling.HasValue) { mVoxelZoomUI.ApplySpaceZoom(aState); }
+		EachDocument(aState, Kind, State => { if (State.Editor.ZoomMode != aMode) { mVoxelZoomUI.Toggle(State); } mVoxelQuadView.SetZoomMode(State, aMode); });
 	}
 
-	internal static void SetShadowMode(tWindowState aState, mVoxelRenderer.tShadowMode aMode)
+	internal static void SetShadowMode(tWindowState aState, mVoxelRenderer.tShadowMode aMode, mVoxelDisplaySettings.tKind? aKind = null)
 	{
-		aState.Settings.Profile(aState.Settings.DisplayContext).ShadowMode = aMode;
-		EachDocument(aState, State => { State.Editor.Shadow.Mode = aMode;if (State.Scene is { } Scene) { Scene.ShadowMode = aMode; } });
+		var Kind = aKind ?? aState.Settings.DisplayContext;
+		aState.Settings.Profile(Kind).ShadowMode = aMode;
+		if (Kind == mVoxelDisplaySettings.tKind.VoxelSpace && aState.HeldScaling.HasValue) { aState.Editor.Shadow.Mode = aMode; }
+		EachDocument(aState, Kind, State => { State.Editor.Shadow.Mode = aMode;if (State.Scene is { } Scene) { Scene.ShadowMode = aMode; } });
 	}
 
-	internal static void SetPattern(tWindowState aState, FileInfo aFile)
+	internal static void SetPattern(tWindowState aState, FileInfo aFile, mVoxelDisplaySettings.tKind? aKind = null)
 	{
 		try
 		{
@@ -143,8 +155,10 @@ internal static class mVoxelWorkspace
 		}
 		
 		aState.Patterns.Error = "";
-		aState.Settings.Profile(aState.Settings.DisplayContext).Pattern = aFile.FullName;
-		EachDocument(aState, State => mVoxelPatternUI.Select(State, aFile));
+		var Kind = aKind ?? aState.Settings.DisplayContext;
+		aState.Settings.Profile(Kind).Pattern = aFile.FullName;
+		if (Kind == mVoxelDisplaySettings.tKind.VoxelSpace && aState.HeldScaling.HasValue) { mVoxelPatternUI.Select(aState, aFile); }
+		EachDocument(aState, Kind, State => mVoxelPatternUI.Select(State, aFile));
 	}
 
 	internal static void Cycle(tWindowState aState, tInt32 aDirection)
@@ -198,6 +212,7 @@ internal static class mVoxelWorkspace
 	{
 		while (aState.Events.TryDequeue(out var Event))
 		{
+			if (mVoxelMeshImport.Drop(aState, Event)) { continue; }
 			if (mVoxelBugReports.Event(aState, Event)) { continue; }
 			
 			if ((SDL.EventType)Event.Type is SDL.EventType.KeyDown or SDL.EventType.KeyUp)
@@ -224,16 +239,20 @@ internal static class mVoxelWorkspace
 
 			if ((SDL.EventType)Event.Type == SDL.EventType.KeyDown)
 			{
-				var Typing = mVoxelEditorCommands.IsTextField(aContext.State.Focus);
+				var Focus = aContext.State.Focus;
+				var Typing = mVoxelEditorCommands.IsTextField(Focus);
 				
 				if (mVoxelShortcuts.Global(aState, aContext, Event, Typing))
 				{
 					continue;
 				}
 				
-				if (Event.Key.Key == SDL.Keycode.Escape)
+				if (Event.Key.Key == SDL.Keycode.Escape && !Event.Key.Repeat)
 				{
 					aState.ClearTextFocus = true;
+					if (aState.WorkspaceTab == tTab.Library) { mVoxelLibrary.DiscardDockField(aState, Focus); }
+					if (Focus?.Value == "settings-folder") { aState.Settings.FolderText = aState.Settings.Folder; aState.Settings.Error = ""; }
+					if (Focus?.Value == "settings-edge") { aState.Settings.EdgeText = aState.Settings.Edge.ToString(); aState.Settings.Error = ""; }
 				}
 				
 				if (!Typing && !Event.Key.Repeat && Event.Key.Key == SDL.Keycode.F7)
@@ -307,54 +326,16 @@ internal static class mVoxelWorkspace
 							a => a with { MinSpacing = 6 },
 							aRow =>
 							{
-								if (
-									aRow.AddButton(
-										new("settings-software"),
-										"Software",
-										a =>
-										a with
-										{
-											BackgroundStyle = a.BackgroundStyle with
-											{
-												Color =
-												aState.Editor.RenderEnv.Renderer == null
-												? new(30, 131, 188)
-												: new(35, 50, 63),
-											},
-										}
-									)
-									&& aState.Editor.RenderEnv.Renderer != null
-								)
-								{
-									ToggleRenderer(aState);
-								}
-								
-								if (
-									aRow.AddButton(
-										new("settings-gpu"),
-										"GPU",
-										a =>
-										a with
-										{
-											BackgroundStyle = a.BackgroundStyle with
-											{
-												Color =
-												aState.Editor.RenderEnv.Renderer != null
-												? new(30, 131, 188)
-												: new(35, 50, 63),
-											},
-										}
-									)
-									&& aState.Editor.RenderEnv.Renderer == null
-								)
-								{
-									ToggleRenderer(aState);
-								}
+								var Gpu = aState.Editor.RenderEnv.Renderer != null;
+								if (mVoxelChrome.Button(aRow, aState, "settings-software", mVoxelIcons.tIcon.Processor, "Software renderer", "Use the software renderer for all documents and previews", !Gpu, aCaption: "Software") && Gpu) { ToggleRenderer(aState); }
+								if (mVoxelChrome.Button(aRow, aState, "settings-gpu", mVoxelIcons.tIcon.Gpu, "GPU renderer", "Use the GPU renderer for all documents and previews", Gpu, aCaption: "GPU") && !Gpu) { ToggleRenderer(aState); }
 							}
 						);
 
 						aP.AddText(aState.Editor.RenderEnv.Renderer?.Name ?? "Software");
 						mVoxelDisplaySettings.Draw(aP, aState);
+						aP.AddText("LIGHTING", a => a with { Color = new(248, 216, 105) });
+						mVoxelLightingUI.DrawGlobal(aP, aState);
 						mVoxelBugReports.DrawTools(aP, aState);
 						aP.AddText("DEFAULTS FOR NEW TABS", a => a with { Color = new(248, 216, 105) });
 						
@@ -370,7 +351,7 @@ internal static class mVoxelWorkspace
 							}
 						);
 
-						if (aP.AddButton(new("settings-folder-apply"), "Apply folder"))
+						if (mVoxelChrome.Button(aP, aState, "settings-folder-apply", mVoxelIcons.tIcon.Check, "Apply asset folder", "Apply asset folder | Enter") || ConfirmField("settings-folder"))
 						{
 							try
 							{
@@ -400,7 +381,7 @@ internal static class mVoxelWorkspace
 							a => a with { Length = 240, FieldHeight = 26 }
 						);
 
-						if (aP.AddButton(new("settings-edge-apply"), "Apply edge length"))
+						if (mVoxelChrome.Button(aP, aState, "settings-edge-apply", mVoxelIcons.tIcon.Check, "Apply edge length", "Apply edge length | Enter") || ConfirmField("settings-edge"))
 						{
 							if (tInt32.TryParse(State.EdgeText, out var Edge) && mVoxelSprite.IsEdge(Edge))
 							{
@@ -413,7 +394,13 @@ internal static class mVoxelWorkspace
 							}
 						}
 
-						aP.AddText("Asset folder and edge length apply to new items.");
+						tBool ConfirmField(tText Id)
+						{
+							var Current = aP.RequireOpenPanel();
+							
+							return Current.State.Focus == new tUIId(Id)
+							&& (Current.Input.IsPressed(SDL.Keycode.Return) || Current.Input.IsPressed(SDL.Keycode.KpEnter));
+						}
 						
 						if (State.Error.Length > 0)
 						{

@@ -11,6 +11,24 @@ using static mVoxelPlaneEditing;
 
 internal static partial class mVoxelLayers
 {
+	internal static void DrawMode(mRef.tRef<tUIPanel> P, tWindowState S)
+	{
+		if (S.MeshImport != null || !mVoxelEditorCommands.IsVoxelItem(S)) { return; }
+		
+		void Buttons(mRef.tRef<tUIPanel> Row)
+		{
+			if (mVoxelChrome.Button(Row, S, "voxel-surface", mVoxelIcons.tIcon.Surface, "Surface editing", "Edit mode | Surface", !State(S).Enabled, aCaption: S.Layout.Compact ? "" : "Surface")) { SetMode(S, false); }
+			if (mVoxelChrome.Button(Row, S, "voxel-layers", mVoxelIcons.tIcon.Layers, "Edit planes", "Edit mode | Draw on the selected XY / XZ / YZ planes", State(S).Enabled, aCaption: S.Layout.Compact ? "" : "Edit planes")) { SetMode(S, true); }
+		}
+		
+		if (S.Layout.Compact) { P.AddListV(A => A with { MinSpacing = 4 }, Buttons); }
+		else
+		{
+			P.AddText("Edit mode", A => A with { Color = new(160, 190, 211) });
+			P.AddListH(A => A with { MinSpacing = 4 }, Buttons);
+		}
+	}
+
 	internal static tText Name(tShape aShape) => aShape switch { tShape.Brush => "Pencil", tShape.Line => "Line", tShape.Rectangle => "Rectangle", tShape.Ellipse => "Ellipse", _ => "Fill" };
 	internal static void Apply(tWindowState aState)
 	{
@@ -44,8 +62,8 @@ internal static partial class mVoxelLayers
 			}
 		);
 		
-		if (aPanel.AddButton(new("layer-apply"), "Apply planes")) { Apply(aState); }
-		if (aPanel.AddButton(new("layer-choose"), State.Choose ? "Select planes: On" : "Select planes (P)")) { mVoxelEditorFiles.CancelInteraction(aState); aState.MouseTools.Mode = mVoxelMouseTools.tMode.Edit; State.Choose = !State.Choose; }
+		if (mVoxelChrome.Button(aPanel, aState, "layer-apply", mVoxelIcons.tIcon.PlanePosition, "Apply plane positions", "Apply plane positions | Enter")) { Apply(aState); }
+		if (mVoxelChrome.Button(aPanel, aState, "layer-choose", mVoxelIcons.tIcon.Layers, "Choose planes", "Choose planes | Click an axis view | P", State.Choose)) { mVoxelEditorFiles.CancelInteraction(aState); aState.MouseTools.Mode = mVoxelMouseTools.tMode.Edit; State.Choose = !State.Choose; }
 		aPanel.AddTextInput(new("layer-value-width"), ref State.Width, "Brush width", S => S with { Length = 230, FieldHeight = 25 });
 		if (State.Error.Length > 0) { aPanel.AddText(State.Error, S => S with { Color = new(255, 128, 128) }); }
 	}
@@ -54,8 +72,8 @@ internal static partial class mVoxelLayers
 		var State = mVoxelLayers.State(aState);
 		if (!State.Enabled) { return; }
 		
-		aPanel.AddListH(
-			S => S with { MinSpacing = 4 },
+		aPanel.AddListWrappedH(
+			S => mVoxelTools.Row(S, 4),
 			Row =>
 			{
 				if (mVoxelChrome.Button(Row, aState, "layer-choose-bar", mVoxelIcons.tIcon.Layers, "Choose planes", "Choose planes | Click an axis view | P", State.Choose && aState.MouseTools.Mode == mVoxelMouseTools.tMode.Edit, aHeight: 28)) { mVoxelEditorFiles.CancelInteraction(aState); aState.MouseTools.Mode = mVoxelMouseTools.tMode.Edit; State.Choose = !State.Choose; }
@@ -65,11 +83,11 @@ internal static partial class mVoxelLayers
 					if (mVoxelChrome.Button(Row, aState, "layer-shape-" + Shape, Shape switch { tShape.Brush => mVoxelIcons.tIcon.Paint, tShape.Line => mVoxelIcons.tIcon.Line, tShape.Rectangle => mVoxelIcons.tIcon.Rectangle, tShape.Ellipse => mVoxelIcons.tIcon.Ellipse, _ => mVoxelIcons.tIcon.Fill }, Name(Shape), Name(Shape) + " | B: pencil | L: line | R: rectangle | O: ellipse | G: fill", State.Shape == Shape && !State.Choose && aState.MouseTools.Mode == mVoxelMouseTools.tMode.Edit, aHeight: 28)) { SelectShape(aState, Shape); }
 				}
 				
-				if (Row.AddButton(new("layer-filled"), State.Filled ? "Filled" : "Outline")) { mVoxelEditorFiles.CancelInteraction(aState); State.Filled = !State.Filled; }
+				if (mVoxelChrome.Button(Row, aState, "layer-filled", State.Filled ? mVoxelIcons.tIcon.Fill : mVoxelIcons.tIcon.Outline, "Fill plane shape", "Toggle filled shapes and outlines", State.Filled, aHeight: 28)) { mVoxelEditorFiles.CancelInteraction(aState); State.Filled = !State.Filled; }
 				Row.AddText("Width");
-				if (Row.AddButton(new("layer-width-less"), "-")) { ChangeWidth(aState, -2); }
+				if (mVoxelChrome.Button(Row, aState, "layer-width-less", mVoxelIcons.tIcon.Minus, "Narrower brush", "Decrease plane brush width", aWidth: 28, aHeight: 28)) { ChangeWidth(aState, -2); }
 				Row.AddText(State.Width);
-				if (Row.AddButton(new("layer-width-more"), "+")) { ChangeWidth(aState, 2); }
+				if (mVoxelChrome.Button(Row, aState, "layer-width-more", mVoxelIcons.tIcon.Add, "Wider brush", "Increase plane brush width", aWidth: 28, aHeight: 28)) { ChangeWidth(aState, 2); }
 			}
 		);
 	}
@@ -111,7 +129,7 @@ internal static partial class mVoxelLayers
 	}
 	internal static ImmutableArray<mUICommands.tDraw> Overlay(tWindowState aState, tInt32 aView, mVoxelRenderer.tCamera aCamera, tV2 aCanvas, tReal32 aZoom, tV2 aSize, tV3 aCenter)
 	{
-		if (!mVoxelLayers.State(aState).Enabled || aView > 2) { return []; }
+		if (aState.Procedural.Draft != null || !mVoxelLayers.State(aState).Enabled || aView > 2) { return []; }
 		var State = mVoxelLayers.State(aState);
 		var Draws = ImmutableArray.CreateBuilder<mUICommands.tDraw>();
 		

@@ -8,76 +8,70 @@ internal static partial class mVoxelReferencesView
 {
 	internal static void DrawDock(mRef.tRef<tUIPanel> aRoot, tWindowState aState, mUIContext.tUIContext aContext)
 	{
-		var Root = aRoot.RequireOpenPanel();
-		var Height = Root.Draw.Size.Y - cTabHeight - mVoxelTools.Height(aState) - mVoxelChrome.StatusHeight;
+		var Height = mVoxelEditorLayout.ContentHeight(aState);
 		var State = aState.References;
 		
-		using var Panel = new mRef.tRef<tUIPanel>(
-			Root with
-			{
-				Draw = new((Root.Draw.Size.X - cAssetDockWidth, cTabHeight), (cAssetDockWidth, Height), new("asset-dock"), [new mUICommands.tFillRect(default, (cAssetDockWidth, Height), new(24, 30, 37))]),
-				Input = aState.File.Dialog == mVoxelEditorFiles.tDialog.None ? Root.Input : mUIInput.tSnapshot.Empty,
-				AutomationRequests = aState.File.Dialog == mVoxelEditorFiles.tDialog.None ? Root.AutomationRequests : [],
-				IsRoot = false,
-				Size = default,
-			}
-		);
-		
-		Panel.With<mUIButton.tStyle>(
-			S => S with { PaddingX = 4, PaddingY = 4 },
-			P => P.AddListV(
-				S => S with { Padding = tUIPadding.All(12), MinSpacing = 6 },
-				P =>
-				{
-					P.AddListH(
-						S => S with { MinSpacing = 6 },
-						Row =>
-						{
-							if (Row.AddButton(new("dock-items"), "Items")) { State.ShowList = false; aState.ShowAssets = true; }
-							if (Row.AddButton(new("reference-list"), $"References ({State.Session.Items.Count})")) { State.ShowList = true; }
-							if (Row.AddButton(new("reference-close"), "x")) { State.ShowDock = false; }
-						}
-					);
-					
-					if (State.ShowList)
+		mVoxelEditorLayout.Pane(
+			aRoot,
+			aState,
+			"asset-dock",
+			mVoxelEditorLayout.ContentX(aState),
+			mVoxelEditorLayout.ContentTop(aState),
+			cAssetDockWidth,
+			Height,
+			Panel => Panel.With<mUIButton.tStyle>(
+				S => S with { PaddingX = 4, PaddingY = 4 },
+				P => P.AddListV(
+					S => S with { Padding = tUIPadding.All(12), MinSpacing = 6 },
+					P =>
 					{
-						mVoxelScrollUI.Pane(P, "reference-panel", cAssetDockWidth - 24, Height - mVoxelScrollUI.ContentHeight(P) - 24, ref State.Scroll, out State.ScrollMax, Body => Body.AddListV(S => S with { MinSpacing = 6 }, Body => DrawList(Body, aState, aContext)));
-						return;
-					}
+						P.AddListH(
+							S => S with { MinSpacing = 6 },
+							Row =>
+							{
+								if (mVoxelChrome.Button(Row, aState, "dock-items", mVoxelIcons.tIcon.Folder, "Items", "Browse assets")) { State.ShowList = false; aState.ShowAssets = true; }
+								if (mVoxelChrome.Button(Row, aState, "reference-list", mVoxelIcons.tIcon.References, "References", "Show the references in this document", State.ShowList, aCaption: State.Session.Items.Count.ToString())) { State.ShowList = true; }
+								if (mVoxelChrome.Button(Row, aState, "reference-close", mVoxelIcons.tIcon.Close, "Close references", "Return to object properties")) { mVoxelPanels.Select(aState, mVoxelPanels.tPanel.Properties); }
+							}
+						);
 					
-					if (State.Error.Length > 0) { P.AddText(State.Error); }
-					P.AddText("Visible only, not saved");
-					var Kind = mVoxelItemFilter.Draw(P, "dock-type-", aState.Dock.ItemType);
-					if (Kind != aState.Dock.ItemType) { aState.Dock.ItemType = Kind; aState.Dock.Scroll = 0; mVoxelAssetDock.CancelDrag(aState); }
-					var Query = aState.Dock.Query;
-					P.AddTextInput(new("dock-filter"), ref aState.Dock.Query, "Name / Tags [tag]", S => S with { Length = cAssetDockWidth - 24, FieldHeight = 25 });
-					if (Query != aState.Dock.Query) { aState.Dock.Scroll = 0; }
-					if (P.AddButton(new("reference-add"), "Add as reference")) { Add(aState, State.AssetId); }
-					var Assets = mVoxelAssetDock.Items(aState).Where(A => mVoxelAssets.Matches(A, aState.Dock.Query)).ToArray();
-					P.AddText($"{Assets.Length} Items");
-					
-					mVoxelScrollUI.Grid(
-						P,
-						"dock-grid",
-						cAssetDockWidth - 24,
-						Height - mVoxelScrollUI.ContentHeight(P) - 24,
-						Assets.Length,
-						2,
-						ref aState.Dock.Scroll,
-						out aState.Dock.ScrollMax,
-						(Cell, I, ImageVisible) =>
+						if (State.ShowList)
 						{
-							var Asset = Assets[I];
-							var Image = ImageVisible ? aState.File.Dialog == mVoxelEditorFiles.tDialog.None ? aState.Thumbnails.GetFile(aContext.Renderer, Asset.Path) : aState.Thumbnails.PeekFile(Asset.Path) : new();
-							if (mVoxelThumbnails.DrawTile(Cell, Image, ("dock-item-" + Asset.Id, "dock-image-" + Asset.Id, "dock-choose-" + Asset.Id), Asset.Name, Asset.IsGroup ? Asset.Id + " .vgrp" : Asset.Id + " .v" + Asset.Edge, Cell.RequireOpenPanel().Draw.Size.X, State.AssetId == Asset.Id, true)) { mVoxelAssetDock.Choose(aState, Asset.Id); }
+							mVoxelScrollUI.Pane(P, "reference-panel", cAssetDockWidth - 24, Height - mVoxelScrollUI.ContentHeight(P) - 24, ref State.Scroll, out State.ScrollMax, Body => Body.AddListV(S => S with { MinSpacing = 6 }, Body => DrawList(Body, aState, aContext)));
+							return;
 						}
-					);
-				}
+					
+						if (State.Error.Length > 0) { P.AddText(State.Error); }
+						P.AddText("Visible only, not saved");
+						var Kind = mVoxelItemFilter.Draw(P, "dock-type-", aState.Dock.ItemType);
+						if (Kind != aState.Dock.ItemType) { aState.Dock.ItemType = Kind; aState.Dock.Scroll = 0; mVoxelAssetDock.CancelDrag(aState); }
+						var Query = aState.Dock.Query;
+						P.AddTextInput(new("dock-filter"), ref aState.Dock.Query, "Name / Tags [tag]", S => S with { Length = cAssetDockWidth - 24, FieldHeight = 25 });
+						if (Query != aState.Dock.Query) { aState.Dock.Scroll = 0; }
+						if (mVoxelChrome.Button(P, aState, "reference-add", mVoxelIcons.tIcon.References, "Add as reference", "Add selected asset as a temporary reference", aCaption: "Add reference")) { Add(aState, State.AssetId); }
+						var Assets = mVoxelAssetDock.Items(aState).Where(A => mVoxelAssets.Matches(A, aState.Dock.Query)).ToArray();
+						P.AddText($"{Assets.Length} Items");
+					
+						mVoxelScrollUI.Grid(
+							P,
+							"dock-grid",
+							cAssetDockWidth - 24,
+							Height - mVoxelScrollUI.ContentHeight(P) - 24,
+							Assets.Length,
+							2,
+							ref aState.Dock.Scroll,
+							out aState.Dock.ScrollMax,
+							(Cell, I, ImageVisible) =>
+							{
+								var Asset = Assets[I];
+								var Image = ImageVisible ? aState.File.Dialog == mVoxelEditorFiles.tDialog.None ? aState.Thumbnails.GetFile(aContext.Renderer, Asset.Path) : aState.Thumbnails.PeekFile(Asset.Path) : new();
+								if (mVoxelThumbnails.DrawTile(Cell, Image, ("dock-item-" + Asset.Id, "dock-image-" + Asset.Id, "dock-choose-" + Asset.Id), Asset.Name, Asset.IsGroup ? Asset.Id + " .vgrp" : Asset.Id + " .v" + Asset.Edge, Cell.RequireOpenPanel().Draw.Size.X, State.AssetId == Asset.Id, true)) { mVoxelAssetDock.Choose(aState, Asset.Id); }
+							}
+						);
+					}
+				)
 			)
 		);
-		
-		var Done = Panel.RequireOpenPanel();
-		aRoot.Set(mUI.AddElementDraw(Root with { State = Done.State, AutomationRequests = aState.File.Dialog == mVoxelEditorFiles.tDialog.None ? Done.AutomationRequests : Root.AutomationRequests, FocusOrderCurrent = Done.FocusOrderCurrent }, Done.Draw));
 	}
 
 	private static void DrawList(mRef.tRef<tUIPanel> aPanel, tWindowState aState, mUIContext.tUIContext aContext)
@@ -144,7 +138,7 @@ internal static partial class mVoxelReferencesView
 			}
 		);
 		
-		if (aPanel.AddButton(new("reference-position"), "Apply position")) { ApplyPosition(aState); }
+		if (mVoxelChrome.Button(aPanel, aState, "reference-position", mVoxelIcons.tIcon.Check, "Apply reference position", "Apply reference position | Enter")) { ApplyPosition(aState); }
 		aPanel.AddText("ROTATE / MIRROR (Selection)");
 		
 		for (var Axis = 0; Axis < 3; Axis++)
@@ -156,13 +150,13 @@ internal static partial class mVoxelReferencesView
 				Row =>
 				{
 					Row.AddText("XYZ"[A].ToString());
-					if (Row.AddButton(new("reference-rotate-" + A + "-minus"), "-90")) { State.Session.Rotate(A, -1); }
-					if (Row.AddButton(new("reference-rotate-" + A + "-plus"), "+90")) { State.Session.Rotate(A, 1); }
-					if (Row.AddButton(new("reference-mirror-" + A), "Mirror")) { State.Session.Mirror(A); }
+					if (mVoxelChrome.Button(Row, aState, "reference-rotate-" + A + "-minus", mVoxelIcons.tIcon.RotateLeft, "Rotate by −90 degrees", "Rotate selected references by −90 degrees", aCaption: "-90", aHeight: 28)) { State.Session.Rotate(A, -1); }
+					if (mVoxelChrome.Button(Row, aState, "reference-rotate-" + A + "-plus", mVoxelIcons.tIcon.RotateRight, "Rotate by +90 degrees", "Rotate selected references by +90 degrees", aCaption: "+90", aHeight: 28)) { State.Session.Rotate(A, 1); }
+					if (mVoxelChrome.Button(Row, aState, "reference-mirror-" + A, mVoxelIcons.tIcon.Mirror, "Mirror", "Mirror selected references around the indicated axis", aHeight: 28)) { State.Session.Mirror(A); }
 				}
 			);
 		}
 		
-		if (aPanel.AddButton(new("reference-remove"), "Remove references")) { State.Session.RemoveSelected(); State.Software.Clear(); Sync(aState); }
+		if (mVoxelChrome.Button(aPanel, aState, "reference-remove", mVoxelIcons.tIcon.Delete, "Remove references", "Remove selected references")) { State.Session.RemoveSelected(); State.Software.Clear(); Sync(aState); }
 	}
 }

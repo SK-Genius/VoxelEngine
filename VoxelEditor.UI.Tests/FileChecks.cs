@@ -19,13 +19,13 @@ internal static class FileChecks
 
 		try
 		{
-			var Output = Path.Combine(Scratch, "output.vxx");
+			var Output = Path.Combine(Scratch, "output.van");
 			mVoxelSprite.Save(Output, mVoxelSprite.Create(4));
 			var WithDefaults = File.ReadAllBytes(Output);
 			Reject(() => mVoxelSprite.Save(Output, new tColor[2, 3, 2]));
-			Check(File.ReadAllBytes(Output).SequenceEqual(WithDefaults), "Invalid save damaged an existing VXX.");
+			Check(File.ReadAllBytes(Output).SequenceEqual(WithDefaults), "Invalid save damaged an existing VAN.");
 			Reject(() => mVoxelSprite.Create(3));
-			var Blocked = Path.Combine(Scratch, "blocked.vxx");
+			var Blocked = Path.Combine(Scratch, "blocked.van");
 			Directory.CreateDirectory(Blocked);
 			Reject(() => mVoxelSprite.Save(Blocked, mVoxelSprite.Create(4)));
 			Check(!Directory.EnumerateFiles(Scratch, "*.tmp").Any(), "Failed save left temporary files.");
@@ -235,7 +235,7 @@ internal static class FileChecks
 					}
 				);
 				
-				var First = Path.Combine(State.File.AssetsDirectory, "First.vxx");
+				var First = Path.Combine(State.File.AssetsDirectory, "First.van");
 				
 				Check(
 					State.File.Path == First && mVoxelSprite.Load(First).GetLength(0) == 4 && !IsDirty(State),
@@ -262,9 +262,9 @@ internal static class FileChecks
 				ClickVoxel();
 				Invoke("file-save-as");
 				Check(State.File.Dialog == tDialog.SaveAs, "The Save As command did not open its dialog.");
-				SetValue("file-name", "Copy.vxx");
+				SetValue("file-name", "Copy.van");
 				Invoke("file-save-confirm");
-				var Copy = Path.Combine(State.File.AssetsDirectory, "Copy.vxx");
+				var Copy = Path.Combine(State.File.AssetsDirectory, "Copy.van");
 				
 				Check(
 					State.File.Path == Copy
@@ -300,8 +300,8 @@ internal static class FileChecks
 				State.LightHeight = State.LightDirection = 0;
 				SetLight(State);
 				Invoke("file-open");
-				Check(State.File.Entries.Contains("Copy.vxx"), "Open did not list sprites from Assets.");
-				var PreviewRect = aContext.State.ElementRectsPrev[new("preview-Copy.vxx")];
+				Check(State.File.Entries.Contains("Copy.van"), "Open did not list sprites from Assets.");
+				var PreviewRect = aContext.State.ElementRectsPrev[new("preview-Copy.van")];
 				
 				Draw(
 					mUIInput.tSnapshot.Empty with
@@ -315,11 +315,11 @@ internal static class FileChecks
 					}
 				);
 				
-				Check(State.File.Name == "Copy.vxx", "Clicking a thumbnail did not select the asset.");
+				Check(State.File.Name == "Copy.van", "Clicking a thumbnail did not select the asset.");
 				var SavedPreview = State.Thumbnails.GetFileForValidation(aContext.Renderer, Copy);
 				Capture("open");
 				var Direction = State.Editor.RenderEnv.Dir;
-				SetValue("file-name", "Copy.vxx");
+				SetValue("file-name", "Copy.van");
 				Key(SDL.Keycode.A);
 				Invoke("camera-right");
 				
@@ -355,9 +355,9 @@ internal static class FileChecks
 				);
 				
 				Original = State.Editor.TargetBlock;
-				File.WriteAllBytes(Path.Combine(State.File.AssetsDirectory, "Broken.vxx"), new tNat8[8]);
+				File.WriteAllBytes(Path.Combine(State.File.AssetsDirectory, "Broken.van"), new tNat8[8]);
 				Invoke("file-open");
-				SetValue("file-name", "Broken.vxx");
+				SetValue("file-name", "Broken.van");
 				Invoke("file-open-confirm");
 				
 				Check(
@@ -376,13 +376,13 @@ internal static class FileChecks
 				Check(
 					State.File.Error.Length > 0
 					&& State.File.Path == Copy
-					&& !File.Exists(Path.Combine(Scratch, "outside.vxx")),
+					&& !File.Exists(Path.Combine(Scratch, "outside.van")),
 					"A filename escaped Assets."
 				);
 				
 				Invoke("file-cancel");
 				ClickVoxel(3);
-				Directory.CreateDirectory(Path.Combine(State.File.AssetsDirectory, "Denied.vxx"));
+				Directory.CreateDirectory(Path.Combine(State.File.AssetsDirectory, "Denied.van"));
 				Invoke("file-save-as");
 				SetValue("file-name", "Denied");
 				Invoke("file-save-confirm");
@@ -450,7 +450,7 @@ internal static class FileChecks
 				
 				Check(
 					!aContext.Running
-					&& File.Exists(Path.Combine(State.File.AssetsDirectory, "Close.vxx"))
+					&& File.Exists(Path.Combine(State.File.AssetsDirectory, "Close.van"))
 					&& !IsDirty(State),
 					"Saving before Close did not finish the pending action."
 				);
@@ -470,9 +470,9 @@ internal static class FileChecks
 					}
 				}
 
-				mVoxelSprite.Save(Path.Combine(State.File.AssetsDirectory, "Above.vxx"), Layered);
+				mVoxelSprite.Save(Path.Combine(State.File.AssetsDirectory, "Above.van"), Layered);
 				Invoke("file-open");
-				SetValue("file-name", "Above.vxx");
+				SetValue("file-name", "Above.van");
 				Invoke("file-open-confirm");
 				State.Editor.Zoom = 2;
 				Draw();

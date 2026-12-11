@@ -33,11 +33,11 @@ internal static class GroupColorChecks
 			CustomColors(A).First = RGB(1, 2, 1);
 			CustomColors(A).Second = RGB(0, 1, 3);
 			CustomColors(B).First = RGB(3, 2, 0);
-			mVoxelSprite.Save(Path.Combine(Folder, "a_Haare.vxx"), A);
-			mVoxelSprite.Save(Path.Combine(Folder, "b_Hut.vxx"), B);
+			mVoxelSprite.Save(Path.Combine(Folder, "a_Haare.van"), A);
+			mVoxelSprite.Save(Path.Combine(Folder, "b_Hut.van"), B);
 			mVoxelEnvironment.Save(Path.Combine(Folder, "head_Kopf.vgrp"), new() { Assets = ["a"], Instances = [new() { CustomColor1 = RGB(2, 1, 0).Value }, new() { Position = [10, 0, 0] }] });
 			mVoxelEnvironment.Save(Path.Combine(Folder, "figure_Figur.vgrp"), new() { Assets = ["head", "b"], Instances = [new(), new() { Position = [0, 14, 0], PartColors = new() { ["a@0/1"] = RGB(0, 4, 0).Value } }, new() { AssetIndex = 1, Position = [-10, 5, 0] }] });
-			var OriginalBytes = File.ReadAllBytes(Path.Combine(Folder, "a_Haare.vxx"));
+			var OriginalBytes = File.ReadAllBytes(Path.Combine(Folder, "a_Haare.van"));
 			
 			foreach (var Native in new[] { false, true })
 			foreach (var GroupDocument in new[] { false, true })
@@ -120,7 +120,7 @@ internal static class GroupColorChecks
 				mVoxelHistory.Step(State);
 				mVoxelSceneEditor.Select(State, 0);
 				Draw();
-				Check(File.ReadAllBytes(Path.Combine(Folder, "a_Haare.vxx")).SequenceEqual(OriginalBytes), "Instance colors modified the source voxels.");
+				Check(File.ReadAllBytes(Path.Combine(Folder, "a_Haare.van")).SequenceEqual(OriginalBytes), "Instance colors modified the source voxels.");
 				
 				if (Native && GroupDocument && aScreenshots != null)
 				{

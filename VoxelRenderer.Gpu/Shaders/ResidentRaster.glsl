@@ -15,9 +15,8 @@ void main() {
 		atlas[spriteAddress(i)] = ivec4(voxel(q), atlas[spriteAddress(i)].y, (pattern.z & 255) | ((pattern.w & 255) << 8), bits(p));
 		return;
 	}
-	ivec3 q = ivec3(gl_GlobalInvocationID.x, int(gl_GlobalInvocationID.y) % blockSize.y,
-					int(gl_GlobalInvocationID.y) / blockSize.y);
-	if (any(greaterThanEqual(q, blockSize)))
+	ivec3 q;
+	if (!voxelWorkPosition(ivec3(0), blockSize, q))
 		return;
 	int c = voxel(q);
 	if ((c & 127) == 0 || int((c & 128) != 0) != materialPass)
